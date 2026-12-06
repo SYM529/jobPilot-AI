@@ -42,6 +42,7 @@ import {
 } from '../api/claims'
 import { listJobs, type JobSummary } from '../api/jobs'
 import ApprovalPanel from '../components/ApprovalPanel.vue'
+import VerificationPanel from '../components/VerificationPanel.vue'
 
 /**
  * 申请详情（E.6-A；E.10-C / N-6 增加材料版本审查；E.15 增加材料工作区）。
@@ -668,6 +669,14 @@ async function saveEdit(): Promise<void> {
             <b>批准 ≠ 已投递</b>：本系统无自动投递能力，批准成功后也不会显示"已投递"。
             审批状态按服务端真实枚举（approved / voided / consumed）展示，"已过期"仅为展示派生提示。
           </p>
+          <h4 class="section-title">材料核验（三态只读）</h4>
+          <VerificationPanel
+            v-if="applicationId !== null"
+            :application-id="applicationId"
+            :version-id="currentVersion.id"
+            :version-no="currentVersion.versionNo"
+            :kind="currentVersion.kind"
+          />
         </template>
         <el-empty v-else description="该材料类型暂无服务端确认的当前版本，无法审批" />
       </el-card>
@@ -902,6 +911,16 @@ async function saveEdit(): Promise<void> {
                 </p>
               </template>
             </div>
+
+            <h4 class="section-title">材料核验（三态只读）</h4>
+            <VerificationPanel
+              v-if="applicationId !== null"
+              :key="selectedVersion.id"
+              :application-id="applicationId"
+              :version-id="selectedVersion.id"
+              :version-no="selectedVersion.versionNo"
+              :kind="selectedVersion.kind"
+            />
 
             <h4 class="section-title">事实来源（本版本的引用快照）</h4>
             <el-empty v-if="selectedRefs.length === 0"

@@ -561,3 +561,104 @@ export function timelineSourceTagType(
 ): 'info' | 'warning' | 'success' {
   return source === 'user_reported' ? 'warning' : 'info'
 }
+
+// ------------------------------------------------------------------
+// 材料核验（Verifier）：程序检查 + 语义审查三态（只读、按需计算）
+// ------------------------------------------------------------------
+
+/** 三态：passed / needs_review / failed（后端冻结三值）。 */
+export type VerificationStatus = 'passed' | 'needs_review' | 'failed'
+
+/** 语义审查结构化问题。 */
+export interface VerificationIssue {
+  location: string
+  problem: string
+  severity: string
+  fix: string
+}
+
+/** 程序检查结果（确定性代码，非 LLM）。 */
+export interface VerificationProgramCheck {
+  /** 阻断性错误（存在即 failed）。 */
+  errors: string[]
+  /** 非阻断提示（存在即 needs_review）。 */
+  warnings: string[]
+  /** 无引用事实行（存在即 needs_review）。 */
+  unverifiedTokens: string[]
+}
+
+/** 语义审查结果。 */
+export interface VerificationSemanticReview {
+  /** STRUCTURAL_ONLY = LLM 未接入，结构替代；LLM = 真实语义审查。 */
+  mode: string
+  /** CLEAN / MINOR_ISSUES / MUST_FIX / UNCERTAIN。 */
+  status: string
+  issues: VerificationIssue[]
+  note: string
+}
+
+/** 材料核验报告（绑定版本与 content_hash；不持久化）。 */
+export interface VerificationReport {
+  status: string
+  applicationId: number
+  versionId: number
+  versionNo: number
+  kind: string
+  contentHash: string
+  programCheck: VerificationProgramCheck
+  semanticReview: VerificationSemanticReview
+  verifiedAt: string
+}
+
+/**
+ * 核验指定材料版本（只读）。
+ *
+ * 后端按认证上下文做租户隔离，跨用户/不存在统一 40410；本接口不写状态、
+ * 不触发审批，报告不持久化——正文或事实变化后需要重新核验。
+ */
+export async function getVersionVerification(
+  applicationId: number,
+  versionId: number
+): Promise<VerificationReport> {
+  return request<VerificationReport>({
+    method: 'get',
+    url: `/applications/${applicationId}/versions/${versionId}/verification`
+  })
+}
+
+export function verificationStatusText(status: string): string {
+  if (status === 'passed') return '已通过（passed）'
+  if (status === 'needs_review') return '需人工审核（needs_review）'
+  if (status === 'failed') return '未通过（failed）'
+  return status
+}
+
+export function verificationTagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'passed') return 'success'
+  if (status === 'needs_review') return 'warning'
+  if (status === 'failed') return 'danger'
+  return 'info'
+}
+
+export function semanticModeText(mode: string): string {
+  if (mode === 'STRUCTURAL_ONLY') return '结构替代模式（LLM 未接入）'
+  if (mode === 'LLM') return 'LLM 语义审查'
+  return mode
+}
+
+export function semanticStatusText(status: string): string {
+  const labels: Record<string, string> = {
+    CLEAN: '未发现问题',
+    MINOR_ISSUES: '轻微问题',
+    MUST_FIX: '必须修复',
+    UNCERTAIN: '无法判断'
+  }
+  return labels[status] ?? status
+}
+
+export function semanticTagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
+  if (status === 'CLEAN') return 'success'
+  if (status === 'MUST_FIX') return 'danger'
+  if (status === 'MINOR_ISSUES' || status === 'UNCERTAIN') return 'warning'
+  return 'info'
+}
