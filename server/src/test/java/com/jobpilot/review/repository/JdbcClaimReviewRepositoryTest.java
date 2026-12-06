@@ -69,7 +69,7 @@ import com.jobpilot.user.repository.UserRepository;
  * </ul>
  *
  * <p>连接目标由 {@link TestDatabases} 强制：3308 白名单 + 实例指纹（库名/端口/server_uuid）。
- * 不可达时 {@code @BeforeEach} 记 SKIPPED；未配置 DB_PORT 时 fail-closed 抛异常。
+ * 未配置 DB_PORT 或不可达时 {@code @BeforeEach} 记 SKIPPED；配置了非法值仍 fail-closed 抛异常。
  */
 class JdbcClaimReviewRepositoryTest {
 
@@ -99,8 +99,8 @@ class JdbcClaimReviewRepositoryTest {
 
     @BeforeAll
     static void setUpClass() {
-        // 与既有 Jdbc*RepositoryTest 同款：配置合法但实例不可达 → 跳过；
-        // 未配置 DB_PORT 时 reachable() 抛异常（fail-closed，不静默通过）。
+        // 与既有 Jdbc*RepositoryTest 同款：未配置 DB_PORT 或实例不可达 → 跳过；
+        // 配置了非法值（非 3308 / 指纹不符）仍抛异常（fail-closed，不静默通过）。
         if (!TestDatabases.reachable()) {
             return;
         }

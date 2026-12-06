@@ -633,6 +633,11 @@ class MaterialGenerationJdbcIntegrationTest {
 
         @Bean
         DataSource dataSource() {
+            if (!TestDatabases.configured()) {
+                // 未配置测试库：返回不设 URL 的惰性数据源，仅用于"无库装配"用例；
+                // 任何取连接都会失败，DB 用例由 assumeTrue(seeded) 记为 SKIPPED。
+                return new org.springframework.jdbc.datasource.DriverManagerDataSource();
+            }
             return TestDatabases.dataSource();
         }
 

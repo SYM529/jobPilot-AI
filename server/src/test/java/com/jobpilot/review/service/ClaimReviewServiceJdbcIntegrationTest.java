@@ -80,7 +80,7 @@ import com.jobpilot.user.repository.UserRepository;
  * <p>宿主端口 3308 / 库 {@code jobpilot_test} / 实例 UUID 由环境变量给出，
  * 并在 {@link #assertOnTestInstance()} 中<b>用一条 SQL 回查</b>
  * （{@code DATABASE()}、{@code @@server_uuid}、{@code @@port}）后才开始写数据。
- * 不可达时整类 SKIPPED；{@code DB_PORT} 缺失时 fail-closed 抛异常（{@link TestDatabases} 的既有语义）。
+ * 未配置或不可达时整类 SKIPPED；配置了非法值仍 fail-closed 抛异常（{@link TestDatabases} 的既有语义）。
  *
  * <h2>数据隔离与清理</h2>
  * <p>RUN_ID = 时间戳 + 随机段，命名空间 {@code e20m-<RUN_ID>}；每个测试方法自建用户，
@@ -139,7 +139,7 @@ class ClaimReviewServiceJdbcIntegrationTest {
     private final List<Key> createdJobs = new ArrayList<>();
     private final List<ClaimKey> createdClaims = new ArrayList<>();
 
-    /** 类级开关：配置合法但实例不可达 → 跳过；DB_PORT 缺失 → TestDatabases 自己 fail-closed。 */
+    /** 类级开关：未配置或不可达 → 跳过；配置了非法值 → TestDatabases fail-closed。 */
     static boolean databaseReachable() {
         return TestDatabases.reachable();
     }

@@ -22,7 +22,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  * <p>此前 {@code DB_PORT} 缺失时默认 {@code 3307}（开发库端口）。忘记设置环境变量的后果
  * 不是"测试跳过"，而是<b>把测试写入打进开发库的同名 schema</b>。现在：
  * <ul>
- *   <li>{@code DB_PORT} <b>必须显式提供</b>，缺失/空白/非数字/越界立即失败（{@link TestDatabaseGuard}）；</li>
+ *   <li>{@code DB_PORT} <b>必须显式提供</b>，缺失/空白/非数字/越界立即失败（{@link TestDatabaseGuard}）；
+ *       集成测试探测统一走 {@link #reachable()}：<b>未配置</b>视为未启用并返回 {@code false}（跳过），
+ *       一旦配置了非法值仍 fail-closed 抛异常；</li>
  *   <li>只允许宿主端口 <b>3308</b>——E.19-A-R 建立的独立测试实例；3306/3307 一律拒绝；</li>
  *   <li>连接建立后<b>立即</b>校验实例指纹（{@code @@server_uuid}）、容器内端口（{@code @@port}）
  *       与实际库名（{@code DATABASE()}），任一不符即断开并失败；</li>
@@ -134,18 +136,28 @@ public final class TestDatabases {
         }
     }
 
+    /** {@code DB_PORT} 是否已显式配置（非空白）。 */
+    public static boolean configured() {
+        String raw = System.getenv("DB_PORT");
+        return raw != null && !raw.isBlank();
+    }
+
     /**
-     * 探测测试库是否可达。
+     * 探测测试库是否可达（集成测试的统一跳过入口）。
      *
-     * <p>语义区分（E.19-B0 明确）：
+     * <p>语义区分（E.19-B0 明确，E.22 起统一）：
      * <ul>
-     *   <li><b>配置非法</b>（{@code DB_PORT} 缺失/非 3308、指纹变量缺失、连到了别的实例）
+     *   <li><b>未配置</b>（{@code DB_PORT} 缺失/空白）→ 返回 {@code false}，
+     *       由调用方以 {@code Assumptions} 记为 SKIPPED（集成测试未启用）；</li>
+     *   <li><b>配置非法</b>（{@code DB_PORT} 非 3308、指纹变量缺失、连到了别的实例）
      *       → <b>抛异常</b>，测试失败，绝不"跳过"；</li>
-     *   <li><b>配置合法但实例不可达</b>（容器没起）→ 返回 {@code false}，由调用方
-     *       以 {@code Assumptions} 记为 SKIPPED。</li>
+     *   <li><b>配置合法但实例不可达</b>（容器没起）→ 返回 {@code false}，记为 SKIPPED。</li>
      * </ul>
      */
     public static boolean reachable() {
+        if (!configured()) {
+            return false;
+        }
         port();
         try (Connection ignored = openConnection()) {
             return true;

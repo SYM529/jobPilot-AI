@@ -46,14 +46,6 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class JdbcClaimRepositoryTest {
 
-    /**
-     * 独立测试库连接串（E.7-F-C 起统一由 {@link TestDatabases} 提供）。
-     *
-     * <p>库名为编译期常量 {@code jobpilot_test}，不读取 {@code JOBPILOT_TEST_DB_URL}，
-     * 也不从 {@code DB_NAME} 取值——这两条路都可能把用例指向主库 {@code jobpilot}。
-     */
-    private static final String URL = TestDatabases.url();
-
     private static final long USER = 7L;
 
     private static final long OTHER_USER = 8L;
@@ -291,8 +283,10 @@ class JdbcClaimRepositoryTest {
      */
     private static DataSource dataSource() {
         try {
+            // 连接串延迟到真正建数据源时获取：未配置 DB_PORT 时类初始化不得抛异常，
+            // 由 @BeforeEach 的 assumeTrue 统一记为 SKIPPED（E.22 统一跳过策略）。
             return TestDatabases.verified(new SimpleDriverDataSource(
-                    new com.mysql.cj.jdbc.Driver(), URL,
+                    new com.mysql.cj.jdbc.Driver(), TestDatabases.url(),
                     TestDatabases.user(),
                     TestDatabases.password()));
         } catch (java.sql.SQLException ex) {
