@@ -54,6 +54,11 @@ export interface RefreshCoordinatorDeps {
   lockName?: string
   /** 轮换成功后的回调（写入内存 access token）。 */
   onToken?: (accessToken: string) => void
+  /**
+   * 轮换最终失败的回调（R3f）：调用方据此在 40103/40104/42202 时清除 rotationKey。
+   * 503/网络错误不应清理（服务端恢复后仍可继续）。
+   */
+  onFailure?: (error: unknown) => void
 }
 
 export interface RefreshCoordinator {
@@ -83,6 +88,7 @@ export function createRefreshCoordinator(deps: RefreshCoordinatorDeps): RefreshC
       return true
     } catch (error) {
       if (!deps.isConcurrentConflict(error)) {
+        deps.onFailure?.(error)
         return false
       }
       // 40901：另一处刚刚换到了新 cookie，串行重试一次即止
@@ -90,7 +96,8 @@ export function createRefreshCoordinator(deps: RefreshCoordinatorDeps): RefreshC
         const result = await deps.rotate()
         deps.onToken?.(result.accessToken)
         return true
-      } catch {
+      } catch (retryError) {
+        deps.onFailure?.(retryError)
         return false
       }
     }

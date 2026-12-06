@@ -13,12 +13,15 @@ import { API_BASE_URL, createRequestId, request, configureAuthIntegration } from
 import { ApiError } from './errors'
 import { createRefreshCoordinator } from './sessionRefresh'
 import type { LockManagerLike } from './sessionRefresh'
+import { clearRotationKey, readRotationKey, saveRotationKey } from './rotationKey'
 
-/** 后端令牌响应（契约 A-2/A-3 成功体）。 */
+/** 后端令牌响应（契约 A-2/A-3 成功体；R3f 起登录可能带加性 rotationKey）。 */
 export interface TokenPayload {
   accessToken: string
   tokenType: string
   expiresIn: number
+  /** 仅登录响应可能携带；轮换响应没有该字段。 */
+  rotationKey?: string
 }
 
 /** 当前用户身份（契约 A-6 成功体；刻意不含 id）。 */
@@ -65,6 +68,14 @@ const CSRF_HEADERS = { 'X-Requested-With': 'XMLHttpRequest' }
  * 错误仍收敛为 {@link ApiError}（40901 的判定依赖它）。
  */
 async function rotateOnce(): Promise<TokenPayload> {
+  const rotationKey = readRotationKey()
+  const headers: Record<string, string> = {
+    ...CSRF_HEADERS,
+    'X-Request-Id': createRequestId()
+  }
+  if (rotationKey) {
+    headers['X-Rotation-Id'] = rotationKey
+  }
   let response: Response
   try {
     response = await fetch(`${API_BASE_URL}/auth/sessions/rotations`, {
@@ -72,7 +83,7 @@ async function rotateOnce(): Promise<TokenPayload> {
       keepalive: true,
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { ...CSRF_HEADERS, 'X-Request-Id': createRequestId() }
+      headers
     })
   } catch (cause) {
     throw new ApiError({ kind: 'network', message: '无法连接后端服务', cause })
@@ -120,6 +131,12 @@ const refreshCoordinator = createRefreshCoordinator({
       : null,
   onToken: (token) => {
     accessToken = token
+  },
+  onFailure: (error) => {
+    // 只有"会话已失效/重放"才清 rotationKey；503/网络错误保留，服务恢复后可继续
+    if (error instanceof ApiError && (error.code === 40103 || error.code === 40104 || error.code === 42202)) {
+      clearRotationKey()
+    }
   }
 })
 
@@ -170,6 +187,8 @@ export async function login(email: string, password: string): Promise<TokenPaylo
     data: { email, password }
   })
   accessToken = payload.accessToken
+  // R3f：保存服务端签发的 rotationKey；未启用时清除旧值（账号切换/服务端未配置）
+  saveRotationKey(payload.rotationKey, email)
   return payload
 }
 
@@ -179,6 +198,7 @@ export async function logout(): Promise<void> {
     await request<null>({ method: 'delete', url: '/auth/sessions/current' })
   } finally {
     accessToken = null
+    clearRotationKey()
   }
 }
 
@@ -188,6 +208,7 @@ export async function logoutAllDevices(): Promise<void> {
     await request<null>({ method: 'delete', url: '/auth/sessions' })
   } finally {
     accessToken = null
+    clearRotationKey()
   }
 }
 
@@ -207,5 +228,6 @@ configureAuthIntegration({
   refreshSession,
   onSessionExpired: () => {
     accessToken = null
+    clearRotationKey()
   }
 })

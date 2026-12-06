@@ -37,6 +37,7 @@ let events = []            // { seq, at, kind, tag, detail }
 let rotations = []         // { tag, cookieSeen, at, result }
 let cookieState = 'old'
 let oldConsumedAt = null   // 旧 token 被消费的时刻（A 的轮换提交）
+let journal = null        // 服务端幂等流水：{ rotationKey, successor, at }
 let heldResponder = null   // 挂起中的响应释放器
 let holdMode = true        // true=挂起直到显式释放；false=按 responseDelayMs 返回
 let responseDelayMs = 0
@@ -57,14 +58,27 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
     res.end(`<!doctype html><meta charset="utf-8"><title>race ${tag}</title>
 <script>
-  // 与生产实现同构：独占锁 > keepalive 轮换 > 释放
+  // 模拟"已登录文档"：rotationKey 存在 localStorage（同源标签页共享）
+  try {
+    if (!localStorage.getItem('jobpilot:rotation.key')) {
+      localStorage.setItem('jobpilot:rotation.key', JSON.stringify({
+        v: 1, key: 'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
+        email: 'race@test', savedAt: Date.now()
+      }));
+    }
+  } catch (e) {}
+  // 与生产实现同构：独占锁 > keepalive 轮换（带 X-Rotation-Id）> 释放
   window.__rotate = async (tag) => {
     const t0 = performance.now();
+    let rotationKey = null;
+    try { rotationKey = JSON.parse(localStorage.getItem('jobpilot:rotation.key')).key; } catch (e) {}
+    const headers = rotationKey ? { 'X-Rotation-Id': rotationKey } : {};
     await navigator.locks.request('jobpilot:auth:rotate', { mode: 'exclusive' }, async () => {
       await fetch('/mark?kind=lock-acquired&tag=' + tag, { cache: 'no-store' });
       try {
         const response = await fetch('/rotate?tag=' + tag, {
-          method: 'POST', keepalive: true, credentials: 'same-origin', cache: 'no-store'
+          method: 'POST', keepalive: true, credentials: 'same-origin', cache: 'no-store',
+          headers: headers
         });
         let code = '';
         try { code = String((await response.json()).code ?? ''); } catch {}
@@ -96,7 +110,8 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/rotate') {
     const tag = url.searchParams.get('tag') ?? ''
     const cookie = /jp_refresh=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''
-    const entry = { tag, cookieSeen: cookie, at: now(), result: '' }
+    const rotationKey = req.headers['x-rotation-id'] ?? ''
+    const entry = { tag, cookieSeen: cookie, rotationKey, at: now(), result: '' }
     rotations.push(entry)
     mark('rotate-request', tag, cookie)
 
@@ -114,6 +129,7 @@ const server = http.createServer((req, res) => {
       if (oldConsumedAt === null) {
         oldConsumedAt = now()
         cookieState = 'new1'
+        journal = { rotationKey, successor: 'new1', at: oldConsumedAt }
         if (holdMode) {
           mark('rotate-held', tag, 'pending-release')
           heldResponder = () => respond(200, { code: 0, data: { accessToken: 'at-1' } }, 'new1')
@@ -125,6 +141,13 @@ const server = http.createServer((req, res) => {
           return
         }
         respond(200, { code: 0, data: { accessToken: 'at-1' } }, 'new1')
+        return
+      }
+      // E.22-A-R3f：同旧 cookie + 同 X-Rotation-Id（10s 内）→ 幂等回放同一后继
+      if (journal && rotationKey && journal.rotationKey === rotationKey
+          && now() - journal.at <= 10000) {
+        mark('rotate-replay', tag, cookie + '->' + journal.successor)
+        respond(200, { code: 0, data: { accessToken: 'at-replay' } }, journal.successor)
         return
       }
       respond(409, { code: 40901, message: '刷新冲突，请重试' })
@@ -159,6 +182,7 @@ function resetState() {
   rotations = []
   cookieState = 'old'
   oldConsumedAt = null
+  journal = null
   heldResponder = null
 }
 
@@ -208,6 +232,7 @@ async function scenarioUnloadWhilePending(round) {
   const bRequest = rotations.find((r) => r.tag === 'B')
   const bLock = eventOf('lock-acquired', 'B')
   const got409 = bRequest?.result?.startsWith('409') ?? false
+  const replayHit = Boolean(eventOf('rotate-replay', 'B'))
 
   // 释放 A 的挂起响应，再等它的事件落地（判定必须在之后做，否则比较对象还不存在）
   if (heldResponder) {
@@ -227,10 +252,10 @@ async function scenarioUnloadWhilePending(round) {
   console.log(
     `  round ${round} [A 卸载时请求挂起] B.lock=${bLock?.seq ?? '-'} A.resp=${aResponse?.seq ?? '-'} ` +
       `B.cookie=${bRequest?.cookieSeen ?? '-'} B.result=${bRequest?.result ?? '-'} ` +
-      `race=${raceHappened} 409=${got409} cookie=${cookies.map((c) => c.value).join(',') || 'none'}`
+      `race=${raceHappened} 409=${got409} replay=${replayHit} cookie=${cookies.map((c) => c.value).join(',') || 'none'}`
   )
   console.log(`    时间线: ${timeline}`)
-  return { raceHappened, got409, bLockSeq: bLock?.seq ?? null, aRespSeq: aResponse?.seq ?? null, bCookie: bRequest?.cookieSeen, bResult: bRequest?.result, cookieAfter: cookies.map((c) => `${c.name}=${c.value}`) }
+  return { raceHappened, got409, replayHit, bLockSeq: bLock?.seq ?? null, aRespSeq: aResponse?.seq ?? null, bCookie: bRequest?.cookieSeen, bResult: bRequest?.result, cookieAfter: cookies.map((c) => `${c.name}=${c.value}`) }
 }
 
 // ---------------------------------------------------------------- 场景 A2：不人工挂起，服务端 30ms 真实延迟
@@ -310,31 +335,43 @@ try {
   server.close()
 }
 
-// ---------------------------------------------------------------- 汇总判定
+// ---------------------------------------------------------------- 汇总判定（R3f：幂等回放）
 const races = unloadRuns.filter((r) => r.raceHappened)
-const conflicts = unloadRuns.filter((r) => r.got409)
+const idempotentRuns = unloadRuns.filter(
+  (r) => r.replayHit && !r.got409 && r.bResult?.startsWith('200')
+)
 const controlsOk = completedRuns.every((r) => r.bCookie === 'new1' && r.bResult?.startsWith('200'))
+const delayOk = delayRuns.every((r) => r.bResult?.startsWith('200'))
 const allRounds = unloadRuns.length === ROUNDS && completedRuns.length === ROUNDS
 
 results.push({ name: 'A. 每轮均在 A 响应前捕获 B 拿锁', ok: races.length === ROUNDS, detail: `${races.length}/${ROUNDS}` })
-results.push({ name: 'B. B 用旧 cookie 轮换并收到 40901', ok: conflicts.length === ROUNDS, detail: `${conflicts.length}/${ROUNDS}` })
+results.push({
+  name: 'B. B 用旧 cookie + 同 X-Rotation-Id 命中幂等，返回 200 同一后继',
+  ok: idempotentRuns.length === ROUNDS,
+  detail: `${idempotentRuns.length}/${ROUNDS}`
+})
 results.push({ name: 'C1. 对照：A 先完成后 B 用新 cookie 成功', ok: controlsOk, detail: JSON.stringify(completedRuns.map((r) => `${r.bCookie}/${r.bResult}`)) })
 results.push({
-  name: 'A2. 真实 30ms 延迟下 A 卸载：B 是否仍拿到旧 cookie 并 409',
-  ok: true,
+  name: 'A2. 真实 30ms 延迟下 A 卸载：B 最终 200（幂等或先拿到新 cookie）',
+  ok: delayOk,
   detail: delayRuns.map((r) => `race=${r.race} 409=${r.failed} cookie=${r.bCookie}/${r.bResult}`).join(' ; ')
 })
 results.push({ name: 'D. 完成全部轮次', ok: allRounds, detail: `${unloadRuns.length}+${delayRuns.length}+${completedRuns.length}` })
 
 console.log('\n==================== 判定 ====================')
 for (const item of results) {
-  console.log(`[${item.ok ? 'OBSERVED' : 'UNEXPECTED'}] ${item.name} -> ${item.detail}`)
+  console.log(`[${item.ok ? 'PASS' : 'FAIL'}] ${item.name} -> ${item.detail}`)
 }
-const raceDetected = races.length > 0 && conflicts.length > 0
+const failed =
+  idempotentRuns.length !== ROUNDS ||
+  unloadRuns.some((r) => r.got409) ||
+  !controlsOk ||
+  !delayOk ||
+  !allRounds
 console.log(
-  raceDetected
-    ? '\n结论：竞态复现——A 卸载后锁先释放，B 在 A 的轮换响应落地前拿到锁并用旧 cookie 轮换，收到 40901。'
-    : '\n结论：本轮未复现竞态。'
+  failed
+    ? '\n结论：Q-4 未闭环——仍有旧 cookie 请求读到 409 或幂等回放未命中。'
+    : '\n结论：Q-4 闭环——A 卸载后 B 用旧 cookie + 同一 X-Rotation-Id 命中幂等回放，拿到 200 与同一后继，无 40901。'
 )
-// 复现竞态属于"被测实现存在缺口"，用退出码 3 与"脚本自身失败(1)"区分
-process.exitCode = raceDetected ? 3 : 0
+// 3 = 被测实现未闭环；1 = 脚本自身失败
+process.exitCode = failed ? 3 : 0

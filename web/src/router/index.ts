@@ -139,7 +139,8 @@ const router = createRouter({
  * 未认证一律 401 / 认证未配置 503，绝不匿名放行）。任何"绕过前端守卫直接调 API"的请求
  * 都由后端拒绝，这与提示词 §四.3 的要求一致。
  *
- * <p>恢复会话使用 HttpOnly refresh cookie（A-3 轮换），不从 localStorage 读取任何凭据。
+ * <p>恢复会话使用 HttpOnly refresh cookie（A-3 轮换）。localStorage 仅保存 rotationKey
+ * （服务端幂等提示，<b>不是凭据</b>，不能换取任何权限），不参与身份判定。
  */
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAuth) {
