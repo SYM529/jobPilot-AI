@@ -146,5 +146,19 @@ class InternalAuthTest(unittest.TestCase):
             )
 
 
+class HeaderContractTest(unittest.TestCase):
+    """头部名必须与 Spring `InternalCallSigner.HEADER_*` 逐字一致（小写化后）。
+
+    背景：曾出现 Python `x-jobpilot-user-id` 与 Java `X-JobPilot-UserId`
+    （小写化 `x-jobpilot-userid`）不一致，导致所有真实签名调用 503/9002。
+    """
+
+    def test_header_names_match_spring_contract(self) -> None:
+        self.assertEqual("x-jobpilot-timestamp", HEADER_TIMESTAMP)
+        self.assertEqual("x-jobpilot-nonce", HEADER_NONCE)
+        self.assertEqual("x-jobpilot-userid", HEADER_USER_ID)
+        self.assertEqual("x-jobpilot-signature", HEADER_SIGNATURE)
+
+
 if __name__ == "__main__":
     unittest.main()

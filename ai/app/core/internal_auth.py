@@ -40,7 +40,7 @@ from app.core.trust import InternalCallerNotVerified
 
 HEADER_TIMESTAMP = "x-jobpilot-timestamp"
 HEADER_NONCE = "x-jobpilot-nonce"
-HEADER_USER_ID = "x-jobpilot-user-id"
+HEADER_USER_ID = "x-jobpilot-userid"
 HEADER_SIGNATURE = "x-jobpilot-signature"
 
 #: nonce 保留时长（秒）：与时间窗一致，保证"窗口内的重放"一定被识别。
