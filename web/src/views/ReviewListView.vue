@@ -61,8 +61,8 @@ async function load(): Promise<void> {
   }
 }
 
-function switchStatus(value: 'pending' | 'reviewed' | 'needs_update' | null): void {
-  statusFilter.value = value
+function switchStatus(value: 'all' | 'pending' | 'reviewed' | 'needs_update'): void {
+  statusFilter.value = value === 'all' ? null : value
   page.value = 1
   void load()
 }
@@ -90,8 +90,8 @@ onMounted(() => {
     </p>
 
     <div class="toolbar">
-      <el-radio-group :model-value="statusFilter ?? undefined" @update:model-value="switchStatus">
-        <el-radio-button :value="undefined">全部</el-radio-button>
+      <el-radio-group :model-value="statusFilter ?? 'all'" @update:model-value="switchStatus">
+        <el-radio-button value="all">全部</el-radio-button>
         <el-radio-button v-for="option in STATUS_OPTIONS" :key="option.value"
           :value="option.value">
           {{ option.label }}
