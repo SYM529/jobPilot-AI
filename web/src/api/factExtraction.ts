@@ -79,6 +79,48 @@ export async function startFactExtraction(
   })
 }
 
+// ------------------------------------------------------------------
+// MVP #13：异步抽取（ai_tasks）
+// ------------------------------------------------------------------
+
+/** 异步任务视图（与后端 AiTaskService.TaskView 一一对应）。 */
+export interface AiTaskView {
+  taskId: number
+  taskType: string
+  status: string
+  retryCount: number
+  maxRetries: number
+  errorCode: string | null
+  resultJson: string | null
+  createdAt: string
+  startedAt: string | null
+  finishedAt: string | null
+  nextRetryAt: string | null
+}
+
+/**
+ * 启动异步抽取（返回入队任务，202）。
+ *
+ * <p>`idempotencyKey` 由调用方按“一次用户动作”生成：同一次提交的重试复用同一个键
+ * （不会重复执行）；用户主动重新抽取时生成新键（产生新任务）。
+ */
+export async function startFactExtractionAsync(
+  resumeId: number,
+  versionId: number,
+  idempotencyKey: string
+): Promise<AiTaskView> {
+  return request<AiTaskView>({
+    method: 'post',
+    url: `/resumes/${resumeId}/versions/${versionId}/fact-extraction/async`,
+    headers: { 'Idempotency-Key': idempotencyKey }
+  })
+}
+
+/** 查询异步任务（用户隔离；跨用户 40413）。 */
+export async function getAiTask(taskId: number): Promise<AiTaskView> {
+  return request<AiTaskView>({ method: 'get', url: `/ai-tasks/${taskId}` })
+}
+
 /** 查询该版本最新任务。 */
 export async function getLatestFactExtraction(
   resumeId: number,

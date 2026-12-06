@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -45,9 +46,11 @@ public class AiTaskController {
     public ResponseEntity<ApiResponse<AiTaskService.TaskView>> enqueueFactExtraction(
             @PathVariable("resumeId") long resumeId,
             @PathVariable("versionId") long versionId,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        AiTaskService.TaskView task = service.enqueueFactExtraction(userId, resumeId, versionId);
+        AiTaskService.TaskView task = service.enqueueFactExtraction(
+                userId, resumeId, versionId, idempotencyKey);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(ApiResponse.ok(task, RequestIdFilter.currentRequestId(httpRequest)));
     }

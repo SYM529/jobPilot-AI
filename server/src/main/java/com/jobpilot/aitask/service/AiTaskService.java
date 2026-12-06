@@ -26,20 +26,50 @@ public class AiTaskService {
     }
 
     /**
-     * 入队一次简历事实抽取（幂等：同一用户同一简历版本只保留一条任务）。
+     * 入队一次简历事实抽取（旧入口：按用户 + 简历版本幂等）。
+     *
+     * @deprecated 新调用方应使用带 {@code idempotencyKey} 的重载：一次用户动作一个键，
+     *             重新抽取才能产生新任务。本重载保留给既有测试/内部调用。
+     */
+    @Deprecated
+    public TaskView enqueueFactExtraction(long userId, long resumeId, long resumeVersionId) {
+        return enqueueFactExtraction(userId, resumeId, resumeVersionId, null);
+    }
+
+    /**
+     * 入队一次简历事实抽取。
+     *
+     * <p><b>幂等语义</b>：幂等键 = {@code fact_extraction:<versionId>[:<clientKey>]}。
+     * 客户端一次用户动作生成一个键；同一次请求的网络重试复用同一个键（不会重复执行），
+     * 用户主动“重新抽取”则生成新键（产生新任务）。未提供键时退化为按版本幂等（兼容旧调用）。
      *
      * <p>版本归属与可访问性由执行阶段复用既有抽取服务裁决；入队本身不写业务数据。
      */
-    public TaskView enqueueFactExtraction(long userId, long resumeId, long resumeVersionId) {
+    public TaskView enqueueFactExtraction(
+            long userId, long resumeId, long resumeVersionId, String idempotencyKey) {
         if (resumeId <= 0 || resumeVersionId <= 0) {
             throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT,
                     "resumeId / resumeVersionId 必须为正整数");
         }
         String payload = "{\"resumeId\":" + resumeId
                 + ",\"resumeVersionId\":" + resumeVersionId + "}";
-        String idempotencyKey = AiTaskType.FACT_EXTRACTION.dbValue() + ":" + resumeVersionId;
+        String clientKey = normalizeIdempotencyKey(idempotencyKey);
+        String keyBase = AiTaskType.FACT_EXTRACTION.dbValue() + ":" + resumeVersionId;
+        String fullKey = clientKey == null ? keyBase : keyBase + ":" + clientKey;
         return TaskView.from(repository.enqueue(
-                userId, AiTaskType.FACT_EXTRACTION, idempotencyKey, payload));
+                userId, AiTaskType.FACT_EXTRACTION, fullKey, payload));
+    }
+
+    private static String normalizeIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return null;
+        }
+        String trimmed = idempotencyKey.strip();
+        if (trimmed.length() > 64 || !trimmed.matches("[A-Za-z0-9_-]+")) {
+            throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT,
+                    "Idempotency-Key 必须为 1..64 位字母、数字、下划线或短横线");
+        }
+        return trimmed;
     }
 
     public TaskView get(long userId, long taskId) {

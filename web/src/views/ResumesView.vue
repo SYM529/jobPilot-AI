@@ -22,10 +22,12 @@ import {
 } from '../api/resumes'
 import {
   failureReasonText,
+  getAiTask,
   getLatestFactExtraction,
   listFactExtractionTasks,
   retryFactExtraction,
-  startFactExtraction,
+  startFactExtractionAsync,
+  type AiTaskView,
   type ExtractionTask
 } from '../api/factExtraction'
 import { confirmClaim, rejectClaim } from '../api/claims'
@@ -96,7 +98,7 @@ const extractionLoading = ref(false)
 /** E.5-D：任务历史为空时的如实提示（内存历史，服务重启后不可用）。 */
 const extractionHistoryUnavailable = ref(false)
 const extractionError = ref<string | null>(null)
-const extractionActionNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
+const extractionActionNotice = ref<{ type: 'success' | 'error' | 'warning' | 'info'; text: string } | null>(null)
 const reviewingClaimId = ref<string | null>(null)
 
 const claimTypeLabels: Record<string, string> = {
@@ -247,24 +249,96 @@ async function openExtraction(version: ResumeVersionSummary): Promise<void> {
   await loadExtractionTasks(version.id)
 }
 
+/** 一次用户动作一个幂等键；同一次提交的重试复用同一个键。 */
+function newIdempotencyKey(): string {
+  const cryptoApi = globalThis.crypto
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID()
+  }
+  return `ui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+const AI_TASK_STATUS_TEXT: Record<string, string> = {
+  queued: '排队中',
+  running: '执行中',
+  completed: '已完成',
+  completed_with_errors: '部分完成',
+  failed: '失败',
+  interrupted: '已中止'
+}
+
+/** 轮询异步任务到终态，再回读既有抽取任务以展示完整明细。 */
+async function pollExtractionTask(
+  resumeId: number,
+  versionId: number,
+  taskId: number
+): Promise<void> {
+  const deadline = Date.now() + 90_000
+  let last: AiTaskView | null = null
+  while (Date.now() < deadline) {
+    last = await getAiTask(taskId)
+    if (['completed', 'completed_with_errors', 'failed', 'interrupted'].includes(last.status)) {
+      break
+    }
+    extractionActionNotice.value = {
+      type: 'info',
+      text: `异步任务 #${taskId} ${AI_TASK_STATUS_TEXT[last.status] ?? last.status}`
+        + `（重试 ${last.retryCount}/${last.maxRetries}）`
+    }
+    await delay(1500)
+  }
+  if (!last) {
+    throw new Error('异步任务查询失败')
+  }
+  if (!['completed', 'completed_with_errors', 'failed', 'interrupted'].includes(last.status)) {
+    extractionActionNotice.value = {
+      type: 'warning',
+      text: `异步任务 #${taskId} 仍在执行，请稍后刷新查看结果`
+    }
+    return
+  }
+  // 异步任务结果只有计数；回读抽取任务以展示 created/rejected 明细
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      extractionTask.value = await getLatestFactExtraction(resumeId, versionId)
+      break
+    } catch {
+      await delay(500)
+    }
+  }
+  if (last.status === 'completed' || last.status === 'completed_with_errors') {
+    extractionActionNotice.value = {
+      type: 'success',
+      text: `异步任务 #${taskId} 已完成，已刷新抽取结果`
+    }
+  } else {
+    extractionActionNotice.value = {
+      type: 'error',
+      text: `异步任务 #${taskId} ${AI_TASK_STATUS_TEXT[last.status] ?? last.status}`
+        + `：${last.errorCode ?? '未知错误'}`
+    }
+  }
+}
+
 async function startExtraction(versionId: number): Promise<void> {
   if (!selected.value || extractionLoading.value) return
   extractionLoading.value = true
   extractionError.value = null
   extractionActionNotice.value = null
   try {
-    extractionTask.value = await startFactExtraction(selected.value.id, versionId)
-  } catch (error) {
-    // 409：已有进行中的任务——拉一次历史让用户看到它
-    if (error instanceof ApiError && error.code === 40907) {
-      extractionActionNotice.value = {
-        type: 'warning',
-        text: '该版本已有进行中的抽取任务，正在为您查询状态…'
-      }
-      await loadExtractionTasks(versionId)
-    } else {
-      extractionError.value = error instanceof ApiError ? error.toDisplayText() : '抽取启动失败'
+    const task = await startFactExtractionAsync(
+      selected.value.id, versionId, newIdempotencyKey())
+    extractionActionNotice.value = {
+      type: 'info',
+      text: `异步任务 #${task.taskId} 已入队，正在执行…`
     }
+    await pollExtractionTask(selected.value.id, versionId, task.taskId)
+  } catch (error) {
+    extractionError.value = error instanceof ApiError ? error.toDisplayText() : '抽取启动失败'
   } finally {
     extractionLoading.value = false
   }
