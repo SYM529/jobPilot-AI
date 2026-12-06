@@ -1,12 +1,13 @@
 # ============================================================
-# JobPilot AI — 本地开发编排（E.0-C）
+# JobPilot AI — 本地开发编排（E.0-C；E.22-A 部署注入）
 # 说明：
-#   1) 本文件仅用于本地开发；不含生产域名、HTTPS、密钥。
+#   1) 本文件用于本地开发；认证与 rotation 幂等密钥通过未入库的 .env 注入（APP_AUTH_*）。
+#      APP_AUTH_JWT_* / APP_AUTH_ROTATION_* 缺失时 compose 直接拒绝启动（fail-closed）。
 #   2) MySQL 8.4.13 按 ADR-003：UTC 时区 + utf8mb4，不覆盖 InnoDB 默认参数。
 #   3) 宿主机 3307 → 容器 3306（避开本机 MySQL80 占用的 3306）；
 #      容器间一律用服务名 `mysql` + 容器端口 3306，不使用宿主机 3307。
-#   4) server / ai 的 Dockerfile 尚未创建（属后续阶段范围），
-#      本阶段仅做 `docker compose config` 静态校验，不执行 up。
+#   4) 更新后端代码后：先在 server/ 构建 JAR，再 `docker compose up -d --build server`；
+#      启动时 Flyway 会自动迁移到最新版本（含 V20）。
 # ============================================================
 name: jobpilot
 
@@ -62,6 +63,14 @@ services:
       DB_USER: ${MYSQL_USER}
       DB_PASSWORD: ${MYSQL_PASSWORD}
       TZ: UTC
+      # E.22-A 部署注入（fail-closed）：缺失时 `docker compose config` 直接拒绝启动。
+      # 密钥只放在未入库的 .env；生成方式见 .env.example。
+      APP_AUTH_JWT_PRIMARY_KID: ${APP_AUTH_JWT_PRIMARY_KID:?APP_AUTH_JWT_PRIMARY_KID is required}
+      APP_AUTH_JWT_KEYS_K1: ${APP_AUTH_JWT_KEYS_K1:?APP_AUTH_JWT_KEYS_K1 is required}
+      APP_AUTH_ROTATION_ACTIVE_KID: ${APP_AUTH_ROTATION_ACTIVE_KID:?APP_AUTH_ROTATION_ACTIVE_KID is required}
+      APP_AUTH_ROTATION_KEYS: ${APP_AUTH_ROTATION_KEYS:?APP_AUTH_ROTATION_KEYS is required}
+      # 本地 compose 走 http，必须在 .env 显式设为 false；生产 https 必须 true（默认 true）
+      APP_AUTH_COOKIE_SECURE: ${APP_AUTH_COOKIE_SECURE:-true}
     ports:
       - "${SERVER_PORT:-8080}:8080"
     healthcheck:
