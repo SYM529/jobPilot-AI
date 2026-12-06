@@ -49,7 +49,7 @@ public class ResumeUploadValidator {
         }
         ResumeFileType type = ResumeFileType.fromExtension(originalFilename)
                 .orElseThrow(() -> new BusinessException(ApiErrorCode.UNSUPPORTED_MEDIA_TYPE,
-                        "仅支持 PDF 或 DOCX 格式"));
+                        "仅支持 PDF、DOCX 或 TXT 格式"));
         if (!type.matchesContent(content)) {
             // 扩展名与实际内容不一致（或文件损坏）：统一 415，不泄露具体检测细节
             throw new BusinessException(ApiErrorCode.UNSUPPORTED_MEDIA_TYPE,

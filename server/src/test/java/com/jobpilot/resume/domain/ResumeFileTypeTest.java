@@ -42,10 +42,12 @@ class ResumeFileTypeTest {
     }
 
     @Test
-    @DisplayName("扩展名解析：pdf/docx 大小写不敏感；doc/rtf/zip 等不支持")
+    @DisplayName("扩展名解析：pdf/docx/txt 大小写不敏感；doc/rtf/zip 等不支持")
     void fromExtension() {
         assertThat(ResumeFileType.fromExtension("简历.pdf")).contains(ResumeFileType.PDF);
         assertThat(ResumeFileType.fromExtension("RESUME.DOCX")).contains(ResumeFileType.DOCX);
+        assertThat(ResumeFileType.fromExtension("resume.txt")).contains(ResumeFileType.TXT);
+        assertThat(ResumeFileType.fromExtension("RESUME.TXT")).contains(ResumeFileType.TXT);
         assertThat(ResumeFileType.fromExtension("resume.doc")).isEmpty();
         assertThat(ResumeFileType.fromExtension("resume.rtf")).isEmpty();
         assertThat(ResumeFileType.fromExtension("resume.zip")).isEmpty();
@@ -78,6 +80,22 @@ class ResumeFileTypeTest {
         // PDF 内容冒充 DOCX：不匹配
         assertThat(ResumeFileType.DOCX.matchesContent("%PDF-1.7".getBytes(StandardCharsets.US_ASCII)))
                 .isFalse();
+    }
+
+    @Test
+    @DisplayName("TXT：严格 UTF-8（允许 BOM）、不含 NUL；非法编码不匹配")
+    void txtContent() {
+        assertThat(ResumeFileType.TXT.matchesContent(
+                "熟悉 Java\n".getBytes(StandardCharsets.UTF_8))).isTrue();
+        assertThat(ResumeFileType.TXT.matchesContent(
+                new byte[] {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 'H', 'i'})).isTrue();
+        // 非 UTF-8（UTF-16 LE BOM）
+        assertThat(ResumeFileType.TXT.matchesContent(
+                new byte[] {(byte) 0xFF, (byte) 0xFE, 'H', 0})).isFalse();
+        // 含 NUL
+        assertThat(ResumeFileType.TXT.matchesContent(
+                new byte[] {'a', 0, 'b'})).isFalse();
+        assertThat(ResumeFileType.TXT.matchesContent(new byte[0])).isFalse();
     }
 
     @Test

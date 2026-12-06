@@ -78,7 +78,7 @@ public class ResumeController {
         this.currentUserProvider = currentUserProvider;
     }
 
-    /** 上传（PDF/DOCX）。201 返回详情；解析失败也是 201，但 parseStatus=failed 且 currentVersion=null。 */
+    /** 上传（PDF/DOCX/TXT）。201 返回详情；解析失败也是 201，但 parseStatus=failed 且 currentVersion=null。 */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<ResumeDtos.Detail>> upload(
             @RequestPart("file") MultipartFile file,

@@ -5,14 +5,14 @@ import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * 简历文件类型（E.3-A，第一期仅 PDF / DOCX）。
+ * 简历文件类型（E.3-A；E.3-A1 补 PDF；MVP 支持 PDF / DOCX / TXT）。
  *
  * <p><b>校验策略</b>：扩展名与实际内容<b>双向校验</b>——
  * <ul>
  *   <li>扩展名只用于"用户意图"判断，<b>绝不</b>单独作为信任依据；</li>
- *   <li>内容校验靠文件魔数：PDF 以 {@code %PDF-} 开头；DOCX 是 ZIP（{@code PK\x03\x04}）
+ *   <li>内容校验：PDF 以 {@code %PDF-} 开头；DOCX 是 ZIP（{@code PK\x03\x04}）
  *       且必须包含 {@code [Content_Types].xml} 与 {@code word/document.xml}——
- *       仅看 ZIP 魔数无法区分 DOCX 与任意 ZIP。</li>
+ *       仅看 ZIP 魔数无法区分 DOCX 与任意 ZIP；TXT 必须是可解码的 UTF-8 文本且不含 NUL。</li>
  * </ul>
  * 不支持的格式（DOC / 图片 / ZIP / RTF 等）在上传入口拒绝，不进入存储。
  */
@@ -23,7 +23,10 @@ public enum ResumeFileType {
 
     /** DOCX（OOXML）：ZIP 容器 + 两个必需条目。 */
     DOCX("docx",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+
+    /** TXT：可解码的 UTF-8 纯文本（允许 BOM；不含 NUL）。 */
+    TXT("txt", "text/plain");
 
     private final String extension;
 
@@ -64,7 +67,31 @@ public enum ResumeFileType {
         return switch (this) {
             case PDF -> startsWith(content, "%PDF-".getBytes(StandardCharsets.US_ASCII));
             case DOCX -> isDocxContainer(content);
+            case TXT -> isPlainText(content);
         };
+    }
+
+    /**
+     * TXT 判定：不含 NUL，且可按 UTF-8 严格解码（允许 BOM）。
+     *
+     * <p>不做编码猜测：非 UTF-8（如 GBK）会被拒绝并提示内容与扩展名不一致，
+     * 避免"上传成功但 AI 侧解码乱码"的隐式错误。
+     */
+    private static boolean isPlainText(byte[] content) {
+        for (byte value : content) {
+            if (value == 0) {
+                return false;
+            }
+        }
+        try {
+            StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(content));
+            return true;
+        } catch (java.nio.charset.CharacterCodingException ex) {
+            return false;
+        }
     }
 
     private static boolean startsWith(byte[] content, byte[] prefix) {

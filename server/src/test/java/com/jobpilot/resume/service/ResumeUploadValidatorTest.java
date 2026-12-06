@@ -77,6 +77,21 @@ class ResumeUploadValidatorTest {
     }
 
     @Test
+    @DisplayName("合法 TXT：UTF-8 通过；非 UTF-8 → 415")
+    void validTxt() {
+        ResumeUploadValidator.ValidatedUpload result = validator.validate(
+                "resume.txt", "文本简历", "熟悉 Java\n".getBytes(StandardCharsets.UTF_8));
+        assertThat(result.type()).isEqualTo(ResumeFileType.TXT);
+        assertThat(result.title()).isEqualTo("文本简历");
+
+        assertThatThrownBy(() -> validator.validate(
+                "resume.txt", null, new byte[] {(byte) 0xFF, (byte) 0xFE, 'H', 0}))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
+                        .isEqualTo(ApiErrorCode.UNSUPPORTED_MEDIA_TYPE));
+    }
+
+    @Test
     @DisplayName("空文件 → 400 40001")
     void emptyFile() {
         assertThatThrownBy(() -> validator.validate("a.pdf", null, new byte[0]))

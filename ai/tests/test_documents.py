@@ -209,6 +209,27 @@ class DocumentExtractorUnitTest(unittest.TestCase):
             document_extractor.extract(oversized, "pdf")
         self.assertEqual("file_too_large", ctx.exception.reason)
 
+    # ---- TXT ----
+
+    def test_txt_utf8_text_is_extracted_and_newlines_normalized(self) -> None:
+        text = document_extractor.extract(
+            "熟悉 Java\r\n熟悉 PostgreSQL\r\n".encode("utf-8"), "txt"
+        )
+        self.assertEqual("熟悉 Java\n熟悉 PostgreSQL", text)
+
+    def test_txt_bom_is_stripped(self) -> None:
+        self.assertEqual("Hello", document_extractor.extract(b"\xef\xbb\xbfHello", "txt"))
+
+    def test_txt_invalid_utf8_is_rejected(self) -> None:
+        with self.assertRaises(DocumentExtractionError) as ctx:
+            document_extractor.extract(b"\xff\xfe\x00H", "txt")
+        self.assertEqual("content_type_mismatch", ctx.exception.reason)
+
+    def test_txt_blank_is_empty_text(self) -> None:
+        with self.assertRaises(DocumentExtractionError) as ctx:
+            document_extractor.extract(b"   \n\n", "txt")
+        self.assertEqual("empty_text", ctx.exception.reason)
+
     # ---- 通用 ----
 
     def test_empty_file_is_rejected(self) -> None:
@@ -224,10 +245,14 @@ class DocumentExtractorUnitTest(unittest.TestCase):
     def test_detect_type_from_filename(self) -> None:
         self.assertEqual("pdf", document_extractor.detect_type("简历.PDF"))
         self.assertEqual("docx", document_extractor.detect_type("resume.docx"))
+        self.assertEqual("txt", document_extractor.detect_type("resume.txt"))
         with self.assertRaises(DocumentExtractionError):
             document_extractor.detect_type("resume.doc")
         with self.assertRaises(DocumentExtractionError):
             document_extractor.detect_type(None)
+
+    def test_supported_types_include_txt(self) -> None:
+        self.assertEqual(("pdf", "docx", "txt"), document_extractor.SUPPORTED_TYPES)
 
     def test_size_limit_is_10_mib(self) -> None:
         """U-5：解析层上限必须与 Spring 的 10 MiB 完全一致。"""
@@ -293,6 +318,12 @@ class DocumentHttpTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual("succeeded", body["status"])
         self.assertIn("Backend Engineer", body["text"])
+
+    def test_txt_returns_extracted_text(self) -> None:
+        status, body = self._post("熟悉 Java\n".encode("utf-8"), "txt")
+        self.assertEqual(200, status)
+        self.assertEqual("succeeded", body["status"])
+        self.assertIn("熟悉 Java", body["text"])
 
     def test_encrypted_pdf_returns_failed_with_reason(self) -> None:
         status, body = self._post(_encrypted_pdf(), "pdf")

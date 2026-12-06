@@ -5,6 +5,7 @@ Spring 只负责存储与编排，解析在此实现。
 
 能力（U-1 正式裁决后）：
 - DOCX：正文段落 + 表格文本提取（标准库实现）；
+- TXT：严格 UTF-8 纯文本（允许 BOM）；
 - PDF：pypdf 逐页提取（多页/加密/损坏/扫描件均有明确失败原因）。
 
 **传输协议说明**：FastAPI 的 multipart 表单解析依赖 `python-multipart`，
@@ -28,15 +29,15 @@ router = APIRouter(tags=["documents"])
 @router.post(
     "/documents/extract",
     response_model=ExtractResponse,
-    summary="提取简历文本（PDF / DOCX）",
+    summary="提取简历文本（PDF / DOCX / TXT）",
     description=(
-        "请求体为文件原始字节（application/octet-stream），类型由 fileType 指定（pdf|docx）。"
+        "请求体为文件原始字节（application/octet-stream），类型由 fileType 指定（pdf|docx|txt）。"
         "返回可读取的纯文本或显式失败原因；不做 OCR、不做外部调用。"
     ),
 )
 async def extract_document(
     request: Request,
-    file_type: str = Query(alias="fileType", pattern="^(pdf|docx)$"),
+    file_type: str = Query(alias="fileType", pattern="^(pdf|docx|txt)$"),
 ) -> ExtractResponse:
     declared_length = request.headers.get("content-length")
     if declared_length is not None:

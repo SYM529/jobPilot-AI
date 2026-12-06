@@ -41,7 +41,7 @@ import { confirmClaim, rejectClaim } from '../api/claims'
  * 诚实边界：
  * - 解析失败（parseStatus=failed）如实展示，不显示空白成功；
  * - 保存失败保留用户输入；只有服务器返回的新版本才更新页面；
- * - PDF 解析当前不可用（服务端 501 → parseStatus=failed），页面按失败展示并说明。
+ * - PDF/DOCX/TXT 解析均由内部 AI 服务完成；失败按 parseStatus=failed 展示并说明。
  */
 
 const auth = useAuthStore()
@@ -587,7 +587,7 @@ function formatTime(value: string | null): string {
     <header class="page-head">
       <h2 class="page-title">简历管理</h2>
       <p class="page-sub">
-        上传 PDF/DOCX，后端保存原件并调用 AI 服务解析文本；修改解析结果会生成新版本（历史版本永不覆盖）。
+        上传 PDF/DOCX/TXT，后端保存原件并调用 AI 服务解析文本；修改解析结果会生成新版本（历史版本永不覆盖）。
       </p>
     </header>
 
@@ -610,9 +610,9 @@ function formatTime(value: string | null): string {
     <template v-else>
       <!-- 上传 -->
       <el-card shadow="never" class="page-card">
-        <template #header>上传简历（仅 PDF / DOCX，≤ 10 MB）</template>
+        <template #header>上传简历（PDF / DOCX / TXT，≤ 10 MB）</template>
         <div class="upload-row">
-          <input type="file" accept=".pdf,.docx"
+          <input type="file" accept=".pdf,.docx,.txt"
             @change="(e) => onFileChange({ raw: (e.target as HTMLInputElement).files?.[0] })" />
           <el-input v-model="uploadTitle" placeholder="标题（可选，默认取文件名）" class="title-input" />
           <el-button type="primary" :loading="uploading" :disabled="!uploadFile || uploading"
@@ -620,8 +620,7 @@ function formatTime(value: string | null): string {
         </div>
         <p class="hint">
           说明：文件内容会经过格式校验（扩展名 + 文件结构），原件保存在服务端存储根目录；
-          解析由内部 AI 服务完成，不发送到任何外部服务。PDF 文本提取当前不可用，
-          上传后会显示"解析失败"（原件仍保留）。
+          解析由内部 AI 服务完成，不发送到任何外部服务。TXT 需为 UTF-8 文本。
         </p>
         <el-alert v-if="uploadNotice" class="mt8" :type="uploadNotice.type" :closable="false"
           show-icon :title="uploadNotice.text" />
@@ -635,7 +634,7 @@ function formatTime(value: string | null): string {
             <el-button size="small" plain @click="loadList">刷新</el-button>
           </div>
         </template>
-        <el-empty v-if="resumes.length === 0" description="还没有简历，先上传一份 PDF 或 DOCX" />
+        <el-empty v-if="resumes.length === 0" description="还没有简历，先上传一份 PDF、DOCX 或 TXT" />
         <el-table v-else :data="resumes" size="small" border
           @row-click="(row: ResumeSummary) => openResume(row.id)">
           <el-table-column prop="title" label="标题" min-width="150" />
@@ -720,7 +719,7 @@ function formatTime(value: string | null): string {
         </template>
 
         <el-alert v-else type="warning" :closable="false" show-icon title="解析失败，暂无文本"
-          description="原件已保存。PDF 解析当前不可用；DOCX 解析失败可能是文件损坏或无可提取文本。" />
+          description="原件已保存。解析失败可能是文件损坏、编码不是 UTF-8，或无可提取文本。" />
 
         <el-divider content-position="left">版本历史（只读，永不覆盖）</el-divider>
         <el-table :data="versions" size="small" border>

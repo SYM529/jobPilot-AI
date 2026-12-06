@@ -1,8 +1,9 @@
-"""简历文本提取（E.3-A；E.3-A1 按 U-1 正式裁决补 PDF）。
+"""简历文本提取（E.3-A；E.3-A1 按 U-1 正式裁决补 PDF；MVP 补 TXT）。
 
 能力边界（诚实声明）：
 - **DOCX**：标准库 `zipfile` + `xml.etree.ElementTree` 解析 OOXML，提取正文段落与表格文本，
   段落之间以换行分隔、表格行内单元格以 ` | ` 分隔。**不依赖任何第三方库**。
+- **TXT**：严格 UTF-8 解码（允许 BOM），统一换行；不做编码猜测，非 UTF-8 显式失败。
 - **PDF**：使用 `pypdf`（BSD-3-Clause，仅此一个新增依赖）逐页提取文本；
   多页以空行分隔；加密且无空密码可解 → `encrypted_pdf`；损坏 → `damaged_file`；
   纯图片扫描件没有可提取文本 → `empty_text`（**不宣称 OCR**）。
@@ -26,7 +27,7 @@ from pypdf import PdfReader
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 #: 支持的文件类型（与 Spring 侧 ResumeFileType 对齐）
-SUPPORTED_TYPES = ("pdf", "docx")
+SUPPORTED_TYPES = ("pdf", "docx", "txt")
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -57,6 +58,8 @@ def detect_type(filename: str | None) -> str:
         return "pdf"
     if lower.endswith(".docx"):
         return "docx"
+    if lower.endswith(".txt"):
+        return "txt"
     raise DocumentExtractionError("unsupported_file_type")
 
 
@@ -71,7 +74,24 @@ def extract(content: bytes, file_type: str) -> str:
         return extract_pdf(content)
     if file_type == "docx":
         return extract_docx(content)
+    if file_type == "txt":
+        return extract_txt(content)
     raise DocumentExtractionError("unsupported_file_type")
+
+
+def extract_txt(content: bytes) -> str:
+    """TXT 文本提取：严格 UTF-8（允许 BOM），统一换行，不做编码猜测。"""
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise DocumentExtractionError("content_type_mismatch") from None
+    if "\x00" in text:
+        raise DocumentExtractionError("content_type_mismatch")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if not text:
+        raise DocumentExtractionError("empty_text")
+    return text
 
 
 def extract_pdf(content: bytes) -> str:
