@@ -86,4 +86,13 @@ public final class JobDtos {
             long total,
             int totalPages) {
     }
+
+    /** JD 文件提取结果（只返回文本与类型；不创建职位、不保存原件）。 */
+    public record JdExtraction(String text, String fileType) {
+
+        public static JdExtraction from(
+                com.jobpilot.job.service.JdExtractionService.JdText result) {
+            return new JdExtraction(result.text(), result.fileType());
+        }
+    }
 }

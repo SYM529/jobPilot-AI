@@ -1,8 +1,10 @@
 package com.jobpilot.job.web;
 
+import java.io.IOException;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -11,13 +13,16 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.jobpilot.common.api.ApiErrorCode;
 import com.jobpilot.common.api.ApiResponse;
 import com.jobpilot.common.exception.BusinessException;
 import com.jobpilot.common.web.RequestIdFilter;
 import com.jobpilot.job.domain.JobLifecycleStatus;
+import com.jobpilot.job.service.JdExtractionService;
 import com.jobpilot.job.service.JobService;
 import com.jobpilot.user.service.CurrentUserProvider;
 
@@ -29,6 +34,8 @@ import jakarta.validation.Valid;
  *
  * <ul>
  *   <li>{@code POST /api/v1/jobs} → 201 详情；</li>
+ *   <li>{@code POST /api/v1/jobs/jd-extraction} → 从 PDF/DOCX/TXT 提取 JD 文本
+ *       （不创建职位、不保存原件；用户核对后再 POST /jobs）；</li>
  *   <li>{@code GET /api/v1/jobs?page&amp;pageSize&amp;sort&amp;status} → 分页列表；</li>
  *   <li>{@code GET /api/v1/jobs/{jobId}} → 详情（含原始 JD 与字段来源）；</li>
  *   <li>{@code PUT /api/v1/jobs/{jobId}} → 整体更新；</li>
@@ -44,10 +51,16 @@ public class JobController {
 
     private final JobService jobService;
 
+    private final JdExtractionService jdExtractionService;
+
     private final CurrentUserProvider currentUserProvider;
 
-    public JobController(JobService jobService, CurrentUserProvider currentUserProvider) {
+    public JobController(
+            JobService jobService,
+            JdExtractionService jdExtractionService,
+            CurrentUserProvider currentUserProvider) {
         this.jobService = jobService;
+        this.jdExtractionService = jdExtractionService;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -64,6 +77,22 @@ public class JobController {
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 ApiResponse.ok(JobDtos.Detail.from(detail.job(), detail.provenance()),
                         RequestIdFilter.currentRequestId(httpRequest)));
+    }
+
+    /** 从文件提取 JD 文本（只提取，不创建职位）。 */
+    @PostMapping(path = "/jd-extraction", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<JobDtos.JdExtraction> extractJd(
+            @RequestPart("file") MultipartFile file, HttpServletRequest httpRequest) {
+        currentUserProvider.requireCurrentUserId();
+        byte[] content;
+        try {
+            content = file.getBytes();
+        } catch (IOException ex) {
+            throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT, "上传文件读取失败", ex);
+        }
+        JobDtos.JdExtraction result = JobDtos.JdExtraction.from(
+                jdExtractionService.extract(file.getOriginalFilename(), content));
+        return ApiResponse.ok(result, RequestIdFilter.currentRequestId(httpRequest));
     }
 
     /** 分页列表（默认 createdAt,desc；status 可选过滤；keyword 检索职位名/公司名）。 */

@@ -70,6 +70,30 @@ export async function listJobs(params: {
   return request<JobPage>({ method: 'get', url: '/jobs', params })
 }
 
+/** JD 文件提取结果（只提取文本，不创建职位）。 */
+export interface JdExtractionResult {
+  text: string
+  fileType: string
+}
+
+/**
+ * 从 PDF/DOCX/TXT 提取 JD 文本。
+ *
+ * 服务端只做校验与文本提取，不保存原件、不创建职位；用户核对后仍需调用
+ * `createJob` 才写入职位库。
+ */
+export async function extractJdFile(file: File): Promise<JdExtractionResult> {
+  const form = new FormData()
+  form.append('file', file)
+  return request<JdExtractionResult>({
+    method: 'post',
+    url: '/jobs/jd-extraction',
+    data: form,
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60_000
+  })
+}
+
 export async function createJob(payload: JobWritePayload): Promise<JobDetail> {
   return request<JobDetail>({ method: 'post', url: '/jobs', data: payload })
 }

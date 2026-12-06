@@ -1,6 +1,8 @@
 package com.jobpilot.job.web;
 
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -17,6 +19,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.jobpilot.auth.config.AuthProperties;
@@ -25,6 +29,7 @@ import com.jobpilot.auth.token.JwtCodec;
 import com.jobpilot.auth.token.JwtKeyRegistry;
 import com.jobpilot.job.repository.InMemoryJobProvenanceRepository;
 import com.jobpilot.job.repository.InMemoryJobRepository;
+import com.jobpilot.job.service.JdExtractionService;
 import com.jobpilot.job.service.JobService;
 import com.jobpilot.user.service.CurrentUserProvider;
 
@@ -58,6 +63,9 @@ class JobEndpointTest {
 
     @Autowired
     private InMemoryJobProvenanceRepository provenance;
+
+    @MockitoBean
+    private JdExtractionService jdExtractionService;
 
     @BeforeEach
     void reset() {
@@ -285,5 +293,33 @@ class JobEndpointTest {
                         .content("{\"status\":\"active\"}"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(40405));
+    }
+
+    // ------------------------------------------------------------------
+    // JD 文件提取（MVP #4 文件上传）
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("JD 文件提取：200 返回文本与类型，不创建职位")
+    void extractJdFile() throws Exception {
+        byte[] content = "岗位职责：负责后端服务".getBytes(StandardCharsets.UTF_8);
+        when(jdExtractionService.extract("jd.txt", content))
+                .thenReturn(new JdExtractionService.JdText("岗位职责：负责后端服务", "txt"));
+
+        mockMvc.perform(multipart("/api/v1/jobs/jd-extraction")
+                        .file(new MockMultipartFile("file", "jd.txt", "text/plain", content))
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.text").value("岗位职责：负责后端服务"))
+                .andExpect(jsonPath("$.data.fileType").value("txt"));
+    }
+
+    @Test
+    @DisplayName("JD 文件提取未登录：401")
+    void extractJdFileRequiresAuth() throws Exception {
+        mockMvc.perform(multipart("/api/v1/jobs/jd-extraction")
+                        .file(new MockMultipartFile("file", "jd.txt", "text/plain",
+                                "岗位职责".getBytes(StandardCharsets.UTF_8))))
+                .andExpect(status().isUnauthorized());
     }
 }

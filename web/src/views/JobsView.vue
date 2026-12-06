@@ -9,6 +9,7 @@ import { getAccessToken, refreshSession } from '../api/auth'
 import { useAuthStore } from '../stores/auth'
 import {
   createJob,
+  extractJdFile,
   getJob,
   listJobs,
   updateJob,
@@ -21,11 +22,11 @@ import {
 /**
  * 职位管理页（E.3-B）。
  *
- * 真实链路：登录 → 手动粘贴 JD 新增 → 列表 → 详情（含原始 JD 与字段来源）→
- * 编辑（PUT 整体替换）→ 状态维护（active/closed/unknown）。
+ * 真实链路：登录 → 粘贴 JD 或从 PDF/DOCX/TXT 提取文本 → 用户核对后保存 →
+ * 列表 → 详情（含原始 JD 与字段来源）→ 编辑（PUT 整体替换）→ 状态维护。
  *
- * 诚实边界：全部字段由用户输入（provenance=user_edit）；不接入任何招聘平台、
- * 不做自动采集/自动投递；保存失败保留输入，成功以服务器返回为准。
+ * 诚实边界：全部字段由用户输入/确认（provenance=user_edit）；文件只做文本提取，
+ * 不保存原件、不直接创建职位；不接入任何招聘平台、不做自动采集/自动投递。
  */
 
 const auth = useAuthStore()
@@ -63,6 +64,9 @@ const createForm = reactive({
 })
 const creating = ref(false)
 const createNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
+/** JD 文件提取状态（只提取文本，不创建职位）。 */
+const jdExtracting = ref(false)
+const jdFileNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
 
 /**
  * E.15 / E15-1：从职位列表进入材料工作区。
@@ -181,6 +185,42 @@ function resetCreateForm(): void {
   createForm.jdText = ''
   createForm.sourcePlatform = ''
   createForm.sourceUrl = ''
+  jdFileNotice.value = null
+}
+
+/** 从文件提取 JD 文本；只填入编辑框，由用户核对后再保存。 */
+async function onJdFileChange(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || jdExtracting.value) {
+    return
+  }
+  jdExtracting.value = true
+  jdFileNotice.value = null
+  try {
+    const result = await extractJdFile(file)
+    if (result.text.length > 200000) {
+      createForm.jdText = result.text.slice(0, 200000)
+      jdFileNotice.value = {
+        type: 'warning',
+        text: `提取文本超过 200000 字符，已截断；请精简后再保存`
+      }
+    } else {
+      createForm.jdText = result.text
+      jdFileNotice.value = {
+        type: 'success',
+        text: `已从 ${file.name} 提取 ${result.text.length} 个字符（${result.fileType}），请核对后保存`
+      }
+    }
+  } catch (error) {
+    jdFileNotice.value = {
+      type: 'error',
+      text: error instanceof ApiError ? error.toDisplayText() : 'JD 文件解析失败'
+    }
+  } finally {
+    jdExtracting.value = false
+  }
 }
 
 function toPayload(source: typeof createForm): JobWritePayload {
@@ -390,7 +430,7 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
       <el-card v-if="showCreate" shadow="never" class="page-card">
         <template #header>
           <div class="card-head">
-            <span>新增职位（粘贴完整职位描述）</span>
+            <span>新增职位（粘贴或上传 JD）</span>
             <el-button size="small" plain @click="showCreate = false">取消</el-button>
           </div>
         </template>
@@ -409,9 +449,20 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
               <el-input v-model="createForm.salaryText" maxlength="255" />
             </el-form-item>
           </div>
+          <el-form-item label="从文件导入 JD（可选）">
+            <div class="jd-upload-row">
+              <input type="file" accept=".pdf,.docx,.txt" :disabled="jdExtracting"
+                @change="onJdFileChange" />
+              <span class="hint">
+                {{ jdExtracting ? '正在提取文本…' : '支持 PDF/DOCX/TXT，≤10 MB；只提取文本，保存前可修改' }}
+              </span>
+            </div>
+          </el-form-item>
+          <el-alert v-if="jdFileNotice" class="mb8" :type="jdFileNotice.type" :closable="false"
+            show-icon :title="jdFileNotice.text" />
           <el-form-item label="原始职位描述（必填，≤200000 字符）">
             <el-input v-model="createForm.jdText" type="textarea" :rows="10" maxlength="200000"
-              show-word-limit placeholder="粘贴完整 JD" />
+              show-word-limit placeholder="粘贴完整 JD，或从文件导入" />
           </el-form-item>
           <div class="grid-2">
             <el-form-item label="来源平台（可选，≤32；留空记为 manual）">
@@ -562,6 +613,13 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jd-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   flex-wrap: wrap;
 }
 

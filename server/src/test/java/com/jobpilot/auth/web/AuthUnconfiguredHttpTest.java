@@ -21,6 +21,10 @@ import com.jobpilot.auth.config.AuthProperties;
 import com.jobpilot.auth.identity.SecurityContextCurrentUserProvider;
 import com.jobpilot.auth.password.Argon2PasswordHasher;
 import com.jobpilot.auth.password.PasswordHasher;
+import com.jobpilot.job.service.JdExtractionService;
+import com.jobpilot.resume.config.ResumeProperties;
+import com.jobpilot.resume.parse.DisabledResumeTextExtractor;
+import com.jobpilot.resume.service.ResumeUploadValidator;
 import com.jobpilot.user.repository.InMemoryUserRepository;
 import com.jobpilot.user.repository.UserRepository;
 import com.jobpilot.user.service.CurrentUserProvider;
@@ -83,6 +87,14 @@ class AuthUnconfiguredHttpTest {
         public AuthProperties authProperties() {
             // 默认构造 = cookie Secure 最安全值；无任何 JWT 密钥字段被填充
             return new AuthProperties();
+        }
+
+        @Bean
+        public JdExtractionService jdExtractionService() {
+            // 本类只验证认证未配置时的 503；文件提取不会被调用，用禁用解析器占位。
+            return new JdExtractionService(
+                    new ResumeUploadValidator(new ResumeProperties()),
+                    new DisabledResumeTextExtractor());
         }
 
         @Bean
