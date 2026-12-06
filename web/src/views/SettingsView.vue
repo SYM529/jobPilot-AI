@@ -63,6 +63,6 @@ const rows = computed(() => [
 }
 
 .page-card {
-  max-width: 720px;
+  width: 100%;
 }
 </style>

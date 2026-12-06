@@ -953,7 +953,7 @@ function formatTime(value: string | null): string {
 }
 
 .page-card {
-  max-width: 900px;
+  width: 100%;
 }
 
 .card-head {

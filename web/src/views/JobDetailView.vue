@@ -357,7 +357,7 @@ async function startMaterialFlow(): Promise<void> {
 }
 
 .page-card {
-  max-width: 960px;
+  width: 100%;
 }
 
 .card-head {

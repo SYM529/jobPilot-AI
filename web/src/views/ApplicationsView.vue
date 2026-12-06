@@ -292,7 +292,7 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
 }
 
 .page-card {
-  max-width: 960px;
+  width: 100%;
 }
 
 .card-head {

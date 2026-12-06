@@ -728,7 +728,7 @@ onMounted(async () => {
 
 <style scoped>
 .matches-page {
-  max-width: 1080px;
+  width: 100%;
 }
 
 .page-head h1 {

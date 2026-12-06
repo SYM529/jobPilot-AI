@@ -554,7 +554,7 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
 }
 
 .page-card {
-  max-width: 960px;
+  width: 100%;
 }
 
 .card-head {

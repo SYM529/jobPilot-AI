@@ -513,7 +513,7 @@ onMounted(async () => {
 }
 
 .page-card {
-  max-width: 820px;
+  width: 100%;
 }
 
 .card-head {

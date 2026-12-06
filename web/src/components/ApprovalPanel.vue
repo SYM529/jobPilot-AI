@@ -361,7 +361,7 @@ function hashPrefix(hash: string | null): string {
 
 <style scoped>
 .page-card {
-  max-width: 960px;
+  width: 100%;
 }
 
 .card-head {

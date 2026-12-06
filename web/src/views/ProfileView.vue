@@ -391,7 +391,7 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
 }
 
 .page-card {
-  max-width: 900px;
+  width: 100%;
 }
 
 .card-head {
