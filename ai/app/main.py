@@ -15,7 +15,11 @@ from app.api.router import api_router
 from app.core.config import settings
 from app.core.errors import install_error_handlers
 from app.schemas.health import LegacyHealthResponse
+from app.services import semantic_reviewer
 from app.services.health_service import legacy_health
+
+# 按环境变量装配 T6 provider；未配置时保持 NOT_CONFIGURED（fail-closed）。
+semantic_reviewer.configure_from_env()
 
 app = FastAPI(
     title=settings.app_name,

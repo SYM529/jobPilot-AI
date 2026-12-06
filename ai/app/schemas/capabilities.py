@@ -1,7 +1,7 @@
 """能力清单模型（E.2-A3）。
 
-用途：把"计划中但**尚未实现**"的能力显式列出来，避免调用方靠猜测判断可用性。
-`implemented` 恒为 `false` 的条目不得被前端当作可调用接口。
+用途：把"计划中 / 已实现"的能力显式列出来，避免调用方靠猜测判断可用性。
+`implemented` 必须反映运行期事实（例如 T6 provider 是否已配置）。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ class CapabilityItem(BaseModel):
     name: str = Field(description="能力标识，稳定字符串")
     implemented: bool = Field(
         strict=True,
-        description="当前是否可用；本阶段全部为 false。strict=True：拒绝 \"false\" 等字符串",
+        description="当前是否可用；必须反映运行期事实。strict=True：拒绝 \"false\" 等字符串",
     )
     note: str = Field(description="补充说明（为什么未实现 / 依赖什么）")
 

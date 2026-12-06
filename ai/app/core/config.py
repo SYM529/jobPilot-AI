@@ -43,5 +43,23 @@ class Settings(BaseSettings):
     #: 调用外部服务时的默认超时（秒）。本阶段不发起任何出站请求。
     http_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
 
+    #: T6 语义审查 provider：none（默认，NOT_CONFIGURED）| openai_compatible。
+    semantic_provider: str = "none"
+
+    #: OpenAI 兼容接口基地址（例如 https://api.example.com/v1）；provider 启用时必填。
+    semantic_base_url: str | None = None
+
+    #: provider 密钥；使用 SecretStr，日志/异常不会打印明文。兼容无鉴权的本地服务。
+    semantic_api_key: SecretStr | None = Field(default=None)
+
+    #: 模型名（provider 启用时必填）。
+    semantic_model: str | None = None
+
+    #: 单次审查调用超时（秒）。
+    semantic_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+
+    #: 输出 token 上限（审查结论是短 JSON，不需要很大）。
+    semantic_max_output_tokens: int = Field(default=1200, ge=64, le=4096)
+
 
 settings = Settings()

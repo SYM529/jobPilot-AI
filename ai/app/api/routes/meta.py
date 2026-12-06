@@ -10,6 +10,7 @@ from fastapi import APIRouter
 
 from app.core.config import settings
 from app.schemas.capabilities import CapabilitiesResponse, CapabilityItem
+from app.services import semantic_reviewer
 
 router = APIRouter(tags=["meta"])
 
@@ -72,8 +73,8 @@ _PLANNED_CAPABILITIES: tuple[CapabilityItem, ...] = (
         implemented=False,
         note=(
             "T6 语义审查端点已就绪（POST /api/v1/verification/semantic，内部 HMAC）；"
-            "真实模型 NOT_CONFIGURED——返回 503/9003，不返回 CLEAN 冒充通过。"
-            "结构替代审查在 Spring 侧（STRUCTURAL_ONLY）"
+            "provider 未配置时返回 503/9003，不返回 CLEAN 冒充通过。"
+            "配置 JOBPILOT_AI_SEMANTIC_PROVIDER=openai_compatible 后启用真实模型。"
         ),
     ),
     CapabilityItem(
@@ -88,9 +89,24 @@ _PLANNED_CAPABILITIES: tuple[CapabilityItem, ...] = (
     "/capabilities",
     response_model=CapabilitiesResponse,
     summary="能力清单",
-    description="列出计划中的能力及其实施状态；本阶段全部为未实现。",
+    description="列出计划中的能力及当前实施状态；状态以运行期配置为准。",
 )
 def capabilities() -> CapabilitiesResponse:
+    configured = semantic_reviewer.is_configured()
+    items = [
+        item.model_copy(
+            update={
+                "implemented": True,
+                "note": (
+                    "T6 语义审查已启用真实模型（OpenAI 兼容接口）；"
+                    "输出仍经独立契约校验，违约即 502/9005。"
+                ),
+            }
+        )
+        if item.name == "semantic_verification" and configured
+        else item
+        for item in _PLANNED_CAPABILITIES
+    ]
     return CapabilitiesResponse(
-        api_version=settings.api_prefix, items=list(_PLANNED_CAPABILITIES)
+        api_version=settings.api_prefix, items=items
     )
