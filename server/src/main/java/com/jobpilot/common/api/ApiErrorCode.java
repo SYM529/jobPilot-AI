@@ -143,6 +143,14 @@ public enum ApiErrorCode {
     CLAIM_REVIEW_NOT_FOUND(40412, "复核任务不存在", HttpStatus.NOT_FOUND),
 
     /**
+     * 异步任务不存在（跨用户同样返回本码，不泄露存在性）。404xx / 13
+     *
+     * <p>MVP #13：{@code ai_tasks} 按 {@code (userId, taskId)} 查询，
+     * 跨用户等同于不存在。
+     */
+    AI_TASK_NOT_FOUND(40413, "异步任务不存在", HttpStatus.NOT_FOUND),
+
+    /**
      * 同一材料版本 + 同一事实族已存在待复核任务。409xx / 12
      *
      * <p>E.20-F：待复核任务对 {@code (userId, applicationVersionId, claimFamilyId)}

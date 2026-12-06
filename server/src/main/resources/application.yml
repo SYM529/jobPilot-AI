@@ -40,6 +40,13 @@ app:
   # 切到 llm 时必须有 app.ai.base-url 与 app.ai.internal-secret，否则启动失败
   verification:
     semantic-reviewer: ${APP_VERIFICATION_SEMANTIC_REVIEWER:structural}
+  # MVP #13：基础异步任务（ai_tasks / V21）
+  # worker-enabled=false 时任务只排队不执行；轮询与租约参数只影响节奏，不改变业务语义
+  ai-tasks:
+    poll-interval-ms: ${AI_TASK_POLL_INTERVAL_MS:2000}
+    lease-seconds: ${AI_TASK_LEASE_SECONDS:60}
+    max-retries: 3
+    worker-enabled: ${AI_TASK_WORKER_ENABLED:true}
 
 server:
   port: 8080

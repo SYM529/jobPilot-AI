@@ -8,6 +8,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.jobpilot.aitask.repository.AiTaskRepository;
+import com.jobpilot.aitask.repository.InMemoryAiTaskRepository;
+import com.jobpilot.aitask.repository.JdbcAiTaskRepository;
 import com.jobpilot.approval.repository.ApprovalAuditRepository;
 import com.jobpilot.approval.repository.ApprovalRepository;
 import com.jobpilot.approval.repository.InMemoryApprovalRepository;
@@ -102,6 +105,17 @@ public class PersistenceConfiguration {
         return new InMemoryApplicationProgressAuditLog();
     }
 
+    /**
+     * 异步任务（MVP #13）：内存实现重启丢失；生产/多实例请切 {@code jdbc}。
+     */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_MEMORY, matchIfMissing = true)
+    public AiTaskRepository memoryAiTaskRepository() {
+        return new InMemoryAiTaskRepository(Clock.systemUTC());
+    }
+
     // ------------------------------------------------------------------
     // jdbc（需真实数据库；缺 JdbcTemplate 即启动失败）
     // ------------------------------------------------------------------
@@ -141,5 +155,14 @@ public class PersistenceConfiguration {
             havingValue = PersistenceProperties.MODE_JDBC)
     public ApplicationProgressAuditLog jdbcApplicationProgressAuditLog(JdbcTemplate jdbcTemplate) {
         return new JdbcApplicationProgressAuditLog(jdbcTemplate, Clock.systemUTC());
+    }
+
+    /** 异步任务（MVP #13）：{@code ai_tasks}（V21）持久化实现。 */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_JDBC)
+    public AiTaskRepository jdbcAiTaskRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcAiTaskRepository(jdbcTemplate, Clock.systemUTC());
     }
 }
