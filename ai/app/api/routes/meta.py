@@ -68,6 +68,15 @@ _PLANNED_CAPABILITIES: tuple[CapabilityItem, ...] = (
         ),
     ),
     CapabilityItem(
+        name="semantic_verification",
+        implemented=False,
+        note=(
+            "T6 语义审查端点已就绪（POST /api/v1/verification/semantic，内部 HMAC）；"
+            "真实模型 NOT_CONFIGURED——返回 503/9003，不返回 CLEAN 冒充通过。"
+            "结构替代审查在 Spring 侧（STRUCTURAL_ONLY）"
+        ),
+    ),
+    CapabilityItem(
         name="internal_authentication",
         implemented=True,
         note="E.4-A：内部 HMAC-SHA256 鉴权（验签→时间窗→nonce）；未配置密钥时一律拒绝",

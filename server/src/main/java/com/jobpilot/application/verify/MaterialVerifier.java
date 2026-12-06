@@ -27,8 +27,10 @@ import com.jobpilot.claim.service.ClaimService;
  *   <li><b>程序检查</b>（本类，确定性代码）：引用存在性与租户归属、
  *       pending_identity、verified 状态、当前有效证据、引用证据存在、
  *       Claim 原文逐字出现在正文、事实行数字白名单、待补充占位；</li>
- *   <li><b>语义审查</b>（{@link SemanticReviewer}）：当前 T6 未接入，
- *       由 {@link StructuralSemanticReviewer} 以结构约束替代并如实标注。</li>
+ *   <li><b>语义审查</b>（{@link SemanticReviewer}）：默认 {@link StructuralSemanticReviewer}
+ *       以结构约束替代；配置 {@code app.verification.semantic-reviewer=llm} 时改用
+ *       {@link LlmSemanticReviewer} 调用内部 T6（模型未配置/不可用时返回 UNCERTAIN，
+ *       不自动放行）。</li>
  * </ol>
  *
  * <h2>三态</h2>
@@ -98,11 +100,12 @@ public class MaterialVerifier {
                 .distinct()
                 .toList();
         List<ClaimService.TraceItem> traceItems = claims.claimTrace(userId, claimIds);
-        return evaluate(version, refs, traceItems);
+        return evaluate(userId, version, refs, traceItems);
     }
 
     /** 纯函数式核验（便于测试）：不读仓储，只依据给定版本、引用快照与追溯项。 */
     VerificationReport evaluate(
+            long userId,
             ApplicationVersion version,
             List<GenerationClaimRef> refs,
             List<ClaimService.TraceItem> traceItems) {
@@ -187,7 +190,7 @@ public class MaterialVerifier {
 
         boolean hasUnverified = !unverified.isEmpty();
         VerificationReport.SemanticReview semantic = semanticReviewer.review(
-                version, safeRefs, safeTrace, hasUnverified);
+                userId, version, safeRefs, safeTrace, hasUnverified);
 
         VerificationStatus status = resolveStatus(errors, warnings, unverified, semantic);
         return new VerificationReport(

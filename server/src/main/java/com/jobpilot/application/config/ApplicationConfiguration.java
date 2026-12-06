@@ -19,9 +19,11 @@ import com.jobpilot.application.service.LocalTemplateMaterialGenerator;
 import com.jobpilot.application.service.MaterialGenerationService;
 import com.jobpilot.application.service.MaterialGenerator;
 import com.jobpilot.application.service.MaterialsOverviewService;
+import com.jobpilot.application.verify.LlmSemanticReviewer;
 import com.jobpilot.application.verify.MaterialVerifier;
 import com.jobpilot.application.verify.SemanticReviewer;
 import com.jobpilot.application.verify.StructuralSemanticReviewer;
+import com.jobpilot.application.verify.VerificationProperties;
 import com.jobpilot.approval.repository.ApprovalRepository;
 import com.jobpilot.claim.service.ClaimService;
 import com.jobpilot.job.repository.JobRepository;
@@ -51,7 +53,8 @@ import com.jobpilot.resume.repository.ResumeVersionRepository;
  * 非法取值由 {@link GenerationProperties} 在绑定阶段拒绝（启动失败）。
  */
 @Configuration
-@EnableConfigurationProperties({GenerationProperties.class, AiServiceProperties.class})
+@EnableConfigurationProperties({GenerationProperties.class, AiServiceProperties.class,
+        VerificationProperties.class})
 public class ApplicationConfiguration {
 
     /**
@@ -127,12 +130,42 @@ public class ApplicationConfiguration {
     /**
      * 材料核验（phase-d-claims-verifier §3）：独立只读复核，不写状态。
      *
-     * <p>T6 语义审查未接入，装配 {@link StructuralSemanticReviewer}；报告如实标注
-     * {@code STRUCTURAL_ONLY}，不伪装已完成语义推理。
+     * <p>默认装配 {@link StructuralSemanticReviewer}；{@code app.verification.semantic-reviewer=llm}
+     * 时让位给 T6 语义审查客户端。
      */
     @Bean
+    @ConditionalOnProperty(
+            prefix = "app.verification", name = "semantic-reviewer",
+            havingValue = VerificationProperties.REVIEWER_STRUCTURAL, matchIfMissing = true)
     public SemanticReviewer structuralSemanticReviewer() {
         return new StructuralSemanticReviewer();
+    }
+
+    /**
+     * T6 语义审查（阶段 D 第 7 项）：调内部 FastAPI，HMAC 签名。
+     *
+     * <p><b>显式失败而非静默降级</b>：切到 {@code llm} 但缺 base-url / internal-secret 时
+     * 启动即失败。T6 模型本身 NOT_CONFIGURED 时核验结果为 UNCERTAIN（需人工审核），
+     * 不会自动放行。
+     */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.verification", name = "semantic-reviewer",
+            havingValue = VerificationProperties.REVIEWER_LLM)
+    public SemanticReviewer llmSemanticReviewer(
+            AiServiceProperties properties, RestClient aiServiceRestClient) {
+        if (properties.getBaseUrl() == null || properties.getBaseUrl().isBlank()) {
+            throw new IllegalStateException(
+                    "app.verification.semantic-reviewer=llm 需要配置 app.ai.base-url（不静默降级）");
+        }
+        if (properties.getInternalSecret() == null || properties.getInternalSecret().isBlank()) {
+            throw new IllegalStateException(
+                    "app.verification.semantic-reviewer=llm 需要配置 app.ai.internal-secret"
+                            + "（内部 HMAC 签名；不静默降级）");
+        }
+        InternalCallSigner signer =
+                new InternalCallSigner(properties.getInternalSecret(), Clock.systemUTC());
+        return new LlmSemanticReviewer(properties, aiServiceRestClient, signer);
     }
 
     @Bean

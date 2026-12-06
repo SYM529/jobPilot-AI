@@ -21,12 +21,15 @@ public interface SemanticReviewer {
     /**
      * 审查一个材料版本。
      *
+     * @param userId              认证上下文中的可信用户标识（LLM 实现用于内部 HMAC 签名；
+     *                            结构实现不使用）
      * @param version             被核验的不可变版本（含 content 与 contentHash）
      * @param refs                该版本的引用快照（原样，不解析 Claim 最新内容）
      * @param traceItems          引用对应的当前事实与证据（只读）
      * @param hasUnverifiedTokens 程序检查是否发现无引用事实行
      */
     VerificationReport.SemanticReview review(
+            long userId,
             ApplicationVersion version,
             List<GenerationClaimRef> refs,
             List<ClaimService.TraceItem> traceItems,

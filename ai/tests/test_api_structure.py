@@ -41,6 +41,8 @@ class RouteStructureTest(unittest.TestCase):
             "/api/v1/resumes/facts/extract",
             # E.6-B1-c：结构化材料事实选择（只返回 Claim ID；需内部 HMAC）
             "/api/v1/generation/materials",
+            # T6：语义审查（只返回审查结论；需内部 HMAC；模型 NOT_CONFIGURED）
+            "/api/v1/verification/semantic",
         }
         forbidden = ("parse", "generate", "verify", "apply")
         for path in self.paths:
@@ -65,6 +67,8 @@ class RouteStructureTest(unittest.TestCase):
                 "/api/v1/resumes/facts/extract",
                 # E.6-B1-c：结构化材料事实选择（只返回 Claim ID；模型 NOT_CONFIGURED）
                 "/api/v1/generation/materials",
+                # T6：语义审查（只返回审查结论；模型 NOT_CONFIGURED）
+                "/api/v1/verification/semantic",
             },
             documented,
         )

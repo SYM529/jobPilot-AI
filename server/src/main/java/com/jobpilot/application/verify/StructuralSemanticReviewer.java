@@ -33,6 +33,7 @@ public class StructuralSemanticReviewer implements SemanticReviewer {
 
     @Override
     public VerificationReport.SemanticReview review(
+            long userId,
             ApplicationVersion version,
             List<GenerationClaimRef> refs,
             List<ClaimService.TraceItem> traceItems,
