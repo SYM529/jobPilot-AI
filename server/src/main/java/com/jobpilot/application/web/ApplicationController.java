@@ -190,8 +190,10 @@ public class ApplicationController {
     /**
      * 生成申请材料（E.6-B1-a：local-template-v1 规则模板，非大模型）。
      *
-     * <p>请求只接收 kind 与可选 matchId；userId/事实/引用全部由服务端裁决。
-     * 生成成功 = 草稿版本 + 引用快照，<b>非人工批准、非已投递</b>。
+     * <p>请求接收 kind、可选 matchId 与可选 hrMessage（仅 kind=reply 允许）。
+     * hrMessage 视为<b>不可信输入</b>：只触发安全确认语，原文不会被回显或写入材料。
+     * userId/事实/引用全部由服务端裁决。生成成功 = 草稿版本 + 引用快照，
+     * <b>非人工批准、非已投递</b>。
      */
     @PostMapping("/{applicationId}/generate")
     public ApiResponse<GenerationOutcomeView> generate(
@@ -205,7 +207,8 @@ public class ApplicationController {
         }
         MaterialGenerationService.GenerationOutcome outcome = generationService.generate(
                 userId, applicationId,
-                new MaterialGenerationService.GenerateCommand(kind, request.matchId()));
+                new MaterialGenerationService.GenerateCommand(
+                        kind, request.matchId(), request.hrMessage()));
         return ApiResponse.ok(
                 GenerationOutcomeView.from(outcome),
                 RequestIdFilter.currentRequestId(httpRequest));
@@ -263,8 +266,8 @@ public class ApplicationController {
     public record EditContentRequest(String kind, String content) {
     }
 
-    /** 生成请求（客户端只提供 kind 与可选匹配上下文标识）。 */
-    public record GenerateMaterialRequest(String kind, Long matchId) {
+    /** 生成请求（kind 必填；matchId 可选；hrMessage 仅 reply 允许，视为不可信输入）。 */
+    public record GenerateMaterialRequest(String kind, Long matchId, String hrMessage) {
     }
 
     /** 生成结果视图（草稿语义明示：非人工批准、非已投递）。 */

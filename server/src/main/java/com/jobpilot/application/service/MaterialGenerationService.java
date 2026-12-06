@@ -135,8 +135,16 @@ public class MaterialGenerationService {
         this.assembler = Objects.requireNonNull(assembler, "assembler 不能为 null");
     }
 
-    /** 生成命令（客户端只提供材料类型与可选匹配上下文标识）。 */
-    public record GenerateCommand(ApplicationVersionKind kind, Long matchId) {
+    /** HR 消息长度上限（不可信输入，仅用于确认收到，不回显）。 */
+    public static final int MAX_HR_MESSAGE_LENGTH = 4000;
+
+    /** 生成命令（客户端只提供材料类型、可选匹配上下文标识与可选 HR 消息）。 */
+    public record GenerateCommand(ApplicationVersionKind kind, Long matchId, String hrMessage) {
+
+        /** 不含 HR 消息的便捷构造（非 REPLY 材料使用）。 */
+        public GenerateCommand(ApplicationVersionKind kind, Long matchId) {
+            this(kind, matchId, null);
+        }
     }
 
     /** 生成结果（版本 + 引用快照 + 明示语义）。 */
@@ -152,6 +160,23 @@ public class MaterialGenerationService {
     public GenerationOutcome generate(long userId, long applicationId, GenerateCommand command) {
         Objects.requireNonNull(command, "command 不能为 null");
         Objects.requireNonNull(command.kind(), "kind 不能为 null");
+
+        // ⓪ HR 消息（不可信输入）：仅 REPLY 允许；trim 后长度受限。
+        //   消息原文只用于"是否附安全确认语"，绝不进入 content（不回显/不转述）。
+        String hrMessage = command.hrMessage() == null ? null : command.hrMessage().trim();
+        if (hrMessage != null && hrMessage.isEmpty()) {
+            hrMessage = null;
+        }
+        if (hrMessage != null) {
+            if (command.kind() != ApplicationVersionKind.REPLY) {
+                throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT,
+                        "仅 HR 回复材料支持传入 HR 消息");
+            }
+            if (hrMessage.length() > MAX_HR_MESSAGE_LENGTH) {
+                throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT,
+                        "HR 消息长度不能超过 " + MAX_HR_MESSAGE_LENGTH + " 字符");
+            }
+        }
 
         // ① 上下文加载（全部租户归属校验）
         Application application = applications.findByIdAndUserId(applicationId, userId)
@@ -204,7 +229,7 @@ public class MaterialGenerationService {
                     fact.claim().claimText()));
         }
         MaterialContentAssembler.Assembled assembled = assembler.assemble(
-                command.kind(), job.title(), job.company(), statedFacts);
+                command.kind(), job.title(), job.company(), statedFacts, hrMessage);
 
         // ⑥ 创建不可变版本（content 只来自服务端组装器）
         // 【E.10-C / N-7：锁的位置】父行锁必须晚于生成器的（可能走网络的）选择、早于

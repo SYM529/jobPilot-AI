@@ -76,6 +76,8 @@ const editText = ref('')
 const editNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
 const generating = ref(false)
 const genNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
+/** HR 最新消息（不可信输入，仅 reply 使用；不回显、不自动发送）。 */
+const hrMessage = ref('')
 
 /** 逐版本审批状态（由后端审批列表推导，不本地臆断）。 */
 const approvals = ref<ApprovalView[]>([])
@@ -456,7 +458,12 @@ async function generateDraft(): Promise<void> {
   generating.value = true
   genNotice.value = null
   try {
-    const outcome = await generateMaterial(applicationId.value, editKind.value)
+    const outcome = await generateMaterial(
+      applicationId.value,
+      editKind.value,
+      undefined,
+      editKind.value === 'reply' ? hrMessage.value : undefined
+    )
     // 只有服务器返回的新版本才算成功：重新拉版本列表与当前版本指针（不做乐观更新）
     versions.value = await listApplicationVersions(applicationId.value)
     await loadCurrentPointers()
@@ -612,6 +619,15 @@ async function saveEdit(): Promise<void> {
           </p>
           <el-input v-model="editText" type="textarea" :rows="10" maxlength="200000" show-word-limit
             placeholder="申请材料正文" />
+          <template v-if="editKind === 'reply'">
+            <p class="hint mt8">HR 最新消息（可选，不可信输入）</p>
+            <el-input v-model="hrMessage" type="textarea" :rows="4" maxlength="4000" show-word-limit
+              placeholder="粘贴 HR 的最新消息" />
+            <p class="hint">
+              HR 消息仅用于生成回复建议，不会自动发送；原文不会回显到材料正文，
+              回复只根据你已确认的事实整理。发送前请人工核对。
+            </p>
+          </template>
           <div class="actions">
             <el-button type="primary" :loading="editing" :disabled="generating" @click="saveEdit">
               保存为新版本

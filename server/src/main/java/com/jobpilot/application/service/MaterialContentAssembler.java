@@ -50,13 +50,27 @@ public class MaterialContentAssembler {
     public Assembled assemble(
             ApplicationVersionKind kind, String jobTitle, String company,
             List<StatedFact> orderedFacts) {
+        return assemble(kind, jobTitle, company, orderedFacts, null);
+    }
+
+    /**
+     * 组装最终材料（REPLY 可携带用户提供的 HR 消息原文）。
+     *
+     * <p><b>HR 消息是不可信输入</b>：只用于"是否附上安全确认语"这一判断，
+     * 其文本<b>绝不进入 content</b>——不转述、不引用、不回显，避免把 HR 的
+     * 指令性文本反射进材料（提示注入）或伪造出 HR 未说过的内容。
+     * 材料正文仍只由固定骨架 + 已确认 Claim 原文组成。
+     */
+    public Assembled assemble(
+            ApplicationVersionKind kind, String jobTitle, String company,
+            List<StatedFact> orderedFacts, String hrMessage) {
         Objects.requireNonNull(kind, "kind 不能为 null");
         List<StatedFact> facts = orderedFacts == null ? List.of() : orderedFacts;
         return switch (kind) {
             case RESUME -> renderResume(jobTitle, company, facts);
             case COVER -> renderCover(jobTitle, company, facts);
             case GREETING -> renderGreeting(jobTitle, company, facts);
-            case REPLY -> renderReply(jobTitle, company, facts);
+            case REPLY -> renderReply(jobTitle, company, facts, hrMessage);
         };
     }
 
@@ -141,11 +155,16 @@ public class MaterialContentAssembler {
     }
 
     private static MaterialContentAssembler.Assembled renderReply(
-            String jobTitle, String company, List<StatedFact> facts) {
+            String jobTitle, String company, List<StatedFact> facts, String hrMessage) {
         StringBuilder out = new StringBuilder();
         out.append("感谢您的回复。关于")
                 .append(targetLine(jobTitle, company).replace("目标职位：", ""))
                 .append("岗位：\n");
+        if (hrMessage != null && !hrMessage.isBlank()) {
+            // HR 消息是不可信输入：只确认收到，绝不回显/转述原文（防注入、防伪造）
+            out.append("已收到您的最新消息。以下内容根据本人已确认的事实整理，"
+                    + "未逐字引用您的原始消息：\n");
+        }
         List<String> stated = new ArrayList<>();
         if (facts.isEmpty()) {
             out.append("（待补充：暂无可引用的已确认事实）\n");

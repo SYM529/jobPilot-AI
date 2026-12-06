@@ -323,6 +323,26 @@ class ApplicationEndpointTest {
     }
 
     @Test
+    @DisplayName("非回复材料携带 hrMessage：400 40001（不可信输入仅 reply 接受）")
+    void hrMessageRejectedForNonReplyKind() throws Exception {
+        long jobId = seedJob(OWNER, "我的简历");
+        String body = mockMvc.perform(post("/api/v1/applications")
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jobId\":" + jobId + ",\"content\":\"初稿\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long applicationId = Long.parseLong(body.split("\"id\":")[1].split(",")[0]);
+
+        mockMvc.perform(post("/api/v1/applications/" + applicationId + "/generate")
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"resume\",\"hrMessage\":\"补充材料？\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
+    }
+
+    @Test
     @DisplayName("无可用事实生成：422 42207（D6），且不产生新版本")
     void generateWithoutFactsIs422() throws Exception {
         long jobId = seedJob(OWNER, "我的简历");

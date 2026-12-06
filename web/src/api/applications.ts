@@ -155,16 +155,22 @@ export interface GenerationOutcome {
   notice: string
 }
 
-/** 生成材料草稿（本地规则模板；需要已确认事实，否则 422 42207）。 */
+/**
+ * 生成材料草稿（本地规则模板；需要已确认事实，否则 422 42207）。
+ *
+ * `hrMessage` 仅 `kind=reply` 允许，作为**不可信输入**提交：服务端只用它触发
+ * 安全确认语，不会把原文回显或写入材料正文。
+ */
 export async function generateMaterial(
   applicationId: number,
   kind: string,
-  matchId?: number
+  matchId?: number,
+  hrMessage?: string
 ): Promise<GenerationOutcome> {
   return request<GenerationOutcome>({
     method: 'post',
     url: `/applications/${applicationId}/generate`,
-    data: { kind, matchId: matchId ?? null }
+    data: { kind, matchId: matchId ?? null, hrMessage: hrMessage ?? null }
   })
 }
 
