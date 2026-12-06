@@ -17,6 +17,7 @@ import com.jobpilot.aitask.config.AiTaskProperties;
 import com.jobpilot.aitask.domain.AiTask;
 import com.jobpilot.aitask.domain.AiTaskStatus;
 import com.jobpilot.aitask.domain.AiTaskType;
+import com.jobpilot.aitask.handler.AiTaskFailureException;
 import com.jobpilot.aitask.handler.AiTaskHandler;
 import com.jobpilot.aitask.repository.InMemoryAiTaskRepository;
 import com.jobpilot.aitask.service.AiTaskService;
@@ -90,6 +91,26 @@ class AiTaskWorkerTest {
     }
 
     @Test
+    @DisplayName("业务失败：error_code 保留真实原因，不落异常类名")
+    void businessFailureKeepsErrorCode() {
+        handler.failure = new AiTaskFailureException("ai_unavailable");
+        AiTaskService.TaskView enqueued = service.enqueueFactExtraction(USER, 1, 2);
+
+        worker.pollOnce();
+        AiTask requeued = reload(enqueued.taskId());
+        assertThat(requeued.status()).isEqualTo(AiTaskStatus.QUEUED);
+        assertThat(requeued.errorCode()).isEqualTo("ai_unavailable");
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            clock.advance(Duration.ofSeconds(30));
+            worker.pollOnce();
+        }
+        AiTask failed = reload(enqueued.taskId());
+        assertThat(failed.status()).isEqualTo(AiTaskStatus.FAILED);
+        assertThat(failed.errorCode()).isEqualTo("ai_unavailable");
+    }
+
+    @Test
     @DisplayName("正常停机：worker 释放自己持有的 running，retry_count 不变")
     void releaseOnShutdown() {
         AiTaskService.TaskView enqueued = service.enqueueFactExtraction(USER, 1, 2);
@@ -107,10 +128,12 @@ class AiTaskWorkerTest {
         return repository.findByIdAndUserId(id, USER).orElseThrow();
     }
 
-    /** 可编程处理器：默认成功；{@code fail=true} 时抛异常。 */
+    /** 可编程处理器：默认成功；{@code failure} 非空时抛该异常。 */
     private static final class StubHandler implements AiTaskHandler {
 
         boolean fail;
+
+        RuntimeException failure;
 
         int calls;
 
@@ -122,6 +145,9 @@ class AiTaskWorkerTest {
         @Override
         public String execute(AiTask task) {
             calls++;
+            if (failure != null) {
+                throw failure;
+            }
             if (fail) {
                 throw new IllegalStateException("boom");
             }

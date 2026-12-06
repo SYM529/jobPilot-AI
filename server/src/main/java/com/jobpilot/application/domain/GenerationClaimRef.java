@@ -6,8 +6,9 @@ import java.util.Objects;
 /**
  * 生成材料的事实引用快照（对应 {@code generation_claim_refs} 表 / ddl-spec §3.7b 的**语义子集**）。
  *
- * <p><b>持久化缺口</b>：依赖 application_versions 迁移（Q-17/Q-18 停止中），
- * 本阶段由内存 Store 承载；字段即未来表列。
+ * <p><b>持久化</b>：{@code app.persistence.mode=jdbc} 时落 {@code generation_claim_refs}
+ * （V17，{@code JdbcGenerationClaimRefRepository}）；{@code memory} 模式由内存 Store 承载。
+ * 本 record 字段与表列一一对应。
  *
  * <p><b>追溯语义（E.6-A 硬约束）</b>：
  * <ul>

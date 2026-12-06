@@ -14,7 +14,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p><b>复用既有同步抽取逻辑</b>：{@link ResumeFactExtractionService#start} 仍然是
  * 唯一的抽取实现与准入裁决点；本处理器只负责从 {@code ai_tasks} 取任务、调用它、
- * 把结果摘要写入 {@code result_json}。同步端点保持不变，异步端点供长任务/后续前端切换。
+ * 把结果摘要写入 {@code result_json}。同步端点保持不变；前端已使用异步端点。
  *
  * <p><b>身份</b>：userId 只来自 {@code ai_tasks.user_id}；payload 仅含 resumeId /
  * resumeVersionId，不含任何用户身份。
@@ -44,9 +44,9 @@ public class FactExtractionAiTaskHandler implements AiTaskHandler {
         FactExtractionTask extraction = extractionService.start(
                 task.userId(), payload.resumeId(), payload.resumeVersionId());
         if (extraction.status() == FactExtractionTask.Status.FAILED) {
-            throw new IllegalStateException(
-                    extraction.failureReason() == null ? "fact_extraction_failed"
-                            : extraction.failureReason());
+            // 业务失败：带真实原因（not_configured / ai_unavailable 等）抛给 worker，
+            // 由它原样写入 ai_tasks.error_code，避免历史回放显示异常类名。
+            throw new AiTaskFailureException(extraction.failureReason());
         }
         return resultJson(extraction);
     }
@@ -68,43 +68,19 @@ public class FactExtractionAiTaskHandler implements AiTaskHandler {
 
     private static String resultJson(FactExtractionTask task) {
         FactExtractionTask.Summary summary = task.summary();
-        StringBuilder json = new StringBuilder("{");
-        json.append("\"extractionTaskId\":").append(quote(task.taskId()));
-        json.append(",\"status\":").append(quote(task.status().name()));
-        if (summary == null) {
-            return json.append('}').toString();
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("extractionTaskId", task.taskId());
+        body.put("status", task.status().name());
+        if (summary != null) {
+            // 完整摘要（含 created/rejected 明细）随 result_json 持久化，
+            // 供重启后的抽取历史回放；不仅是计数。
+            body.put("summary", summary);
         }
-        json.append(",\"modelStatus\":").append(quote(summary.modelStatus()));
-        json.append(",\"realModel\":").append(summary.realModel());
-        json.append(",\"inputTextLength\":").append(summary.inputTextLength());
-        json.append(",\"candidateCount\":").append(summary.candidateCount());
-        json.append(",\"validCount\":").append(summary.validCount());
-        json.append(",\"createdCount\":").append(summary.createdCount());
-        json.append(",\"duplicateSkippedCount\":").append(summary.duplicateSkippedCount());
-        json.append(",\"batchDuplicateCount\":").append(summary.batchDuplicateCount());
-        json.append(",\"rejectedCount\":").append(summary.rejected() == null
-                ? 0 : summary.rejected().size());
-        return json.append('}').toString();
+        return MAPPER.writeValueAsString(body);
     }
 
-    private static String quote(String value) {
-        if (value == null) {
-            return "null";
-        }
-        StringBuilder out = new StringBuilder(value.length() + 2).append('"');
-        for (int index = 0; index < value.length(); index++) {
-            char current = value.charAt(index);
-            switch (current) {
-                case '"' -> out.append("\\\"");
-                case '\\' -> out.append("\\\\");
-                case '\n' -> out.append("\\n");
-                case '\r' -> out.append("\\r");
-                case '\t' -> out.append("\\t");
-                default -> out.append(current);
-            }
-        }
-        return out.append('"').toString();
-    }
+    private static final tools.jackson.databind.json.JsonMapper MAPPER =
+            tools.jackson.databind.json.JsonMapper.builder().build();
 
     /** 任务 payload（只含资源标识，不含身份）。 */
     record Payload(long resumeId, long resumeVersionId) {

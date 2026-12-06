@@ -66,6 +66,12 @@ export interface ExtractionTask {
   createdAt: string
   finishedAt: string | null
   summary: ExtractionSummary | null
+  /**
+   * 是否可重试（仅当前进程内存中的任务为 true）。
+   * 重启后从 ai_tasks 回放的历史任务为只读快照，不可重试；前端应隐藏重试按钮，
+   * 改用"重新抽取"发起新任务。持久化回放的任务即使显示 RUNNING 也不阻塞重新抽取。
+   */
+  retryable?: boolean
 }
 
 /** 启动抽取（同步执行，返回终态任务）。 */
@@ -165,7 +171,7 @@ export interface ExtractorStats {
   createdCount: number
 }
 
-/** 质量统计（只覆盖当前内存中的任务历史，重启丢失）。 */
+/** 质量统计（内存实时任务 + 已落库历史；jdbc 模式重启后仍可回放，透明计数）。 */
 export interface ExtractionStats {
   taskCount: number
   succeededCount: number
@@ -174,7 +180,7 @@ export interface ExtractionStats {
   byExtractor: ExtractorStats[]
 }
 
-/** 查询抽取质量统计（口径如实：内存历史，透明计数）。 */
+/** 查询抽取质量统计（口径如实：合并内存与已落库历史，透明计数）。 */
 export async function getExtractionStats(): Promise<ExtractionStats> {
   return request<ExtractionStats>({ method: 'get', url: '/fact-extraction-tasks/stats' })
 }

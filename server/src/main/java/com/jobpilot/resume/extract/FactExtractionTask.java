@@ -7,11 +7,10 @@ import java.util.Objects;
 /**
  * 一次简历事实抽取任务（E.5-C）。
  *
- * <p><b>任务结构缺口（如实报告）</b>：V1–V14 没有 AI 任务表（冻结 SQL 不得修改），
- * 因此任务状态目前由 {@link ExtractionTaskRegistry} 在<b>进程内存</b>中承载：
- * 重启即丢失历史。这不影响"任务状态查询 / 失败原因 / 重试 / 防重复提交"的
- * 行为正确性，但<b>不具备跨重启持久性</b>——补一张任务表（V15）后整体平移，
- * 本类字段即表字段（见阶段报告"未完成事项"）。
+ * <p><b>两种来源</b>：本类既表示 {@link ExtractionTaskRegistry} 中的<b>当前进程实时任务</b>，
+ * 也表示从 {@code ai_tasks}（V21）回放的<b>只读历史快照</b>（见
+ * {@link ExtractionHistoryService}）。异步抽取完成后的摘要随 {@code result_json}
+ * 落库，jdbc 模式重启后仍可查询；同步端点任务仍只在内存中。
  *
  * <h2>状态机</h2>
  * <pre>
@@ -72,6 +71,34 @@ public class FactExtractionTask {
         this.resumeId = resumeId;
         this.resumeVersionId = resumeVersionId;
         this.createdAt = createdAt;
+    }
+
+    /**
+     * 从持久化记录（{@code ai_tasks.result_json}）还原任务快照，用于重启后的历史回放。
+     *
+     * <p>还原出的任务是<b>只读快照</b>：不加入内存注册表，不参与防重复提交判定，
+     * 也不可重试（重试只对当前进程内存中的任务开放）。
+     */
+    static FactExtractionTask restored(
+            String taskId,
+            long userId,
+            long resumeId,
+            long resumeVersionId,
+            Status status,
+            String failureReason,
+            int retryCount,
+            Instant createdAt,
+            Instant finishedAt,
+            Summary summary) {
+        FactExtractionTask task = new FactExtractionTask(
+                taskId, userId, resumeId, resumeVersionId,
+                createdAt == null ? Instant.EPOCH : createdAt);
+        task.status = Objects.requireNonNull(status, "status 不能为 null");
+        task.failureReason = failureReason;
+        task.retryCount = Math.max(0, retryCount);
+        task.finishedAt = finishedAt;
+        task.summary = summary;
+        return task;
     }
 
     /**

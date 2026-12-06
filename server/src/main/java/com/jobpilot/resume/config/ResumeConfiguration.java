@@ -13,9 +13,11 @@ import jakarta.servlet.MultipartConfigElement;
 
 import java.time.Clock;
 
+import com.jobpilot.aitask.repository.AiTaskRepository;
 import com.jobpilot.claim.service.ClaimService;
 import com.jobpilot.match.parse.InternalCallSigner;
 import com.jobpilot.resume.extract.AiServiceResumeFactExtractor;
+import com.jobpilot.resume.extract.ExtractionHistoryService;
 import com.jobpilot.resume.extract.ExtractionTaskRegistry;
 import com.jobpilot.resume.extract.ResumeFactExtractionService;
 import com.jobpilot.resume.extract.ResumeFactExtractor;
@@ -147,10 +149,20 @@ public class ResumeConfiguration {
         return new AiServiceResumeFactExtractor(properties, aiServiceRestClient, signer);
     }
 
-    /** 抽取任务注册表（内存实现；持久化缺口见阶段报告）。 */
+    /** 抽取任务注册表（内存实现；当前进程的实时状态）。 */
     @Bean
     public ExtractionTaskRegistry extractionTaskRegistry() {
         return new ExtractionTaskRegistry(Clock.systemUTC());
+    }
+
+    /**
+     * 抽取历史回放（{@code ai_tasks}）；失败/排队任务也可见，但只有内存任务可重试。
+     *
+     * <p>{@code app.persistence.mode=jdbc} 时重启后仍可读到已落库的抽取结果摘要。
+     */
+    @Bean
+    public ExtractionHistoryService extractionHistoryService(AiTaskRepository aiTaskRepository) {
+        return new ExtractionHistoryService(aiTaskRepository);
     }
 
     @Bean

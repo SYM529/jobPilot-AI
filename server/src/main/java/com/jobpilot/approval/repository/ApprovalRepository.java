@@ -9,12 +9,17 @@ import com.jobpilot.approval.domain.ApprovalStatus;
 /**
  * 审批仓储（E.6-C）。
  *
- * <p><b>持久化缺口（如实声明，阻断项）</b>：冻结表 {@code approvals} 尚未创建
- * （FK 依赖 {@code application_versions}，Q-17/Q-18 未裁决；V1–V15 不修改）。
- * 当前只提供<b>内存实现</b>——重启即丢、单实例、不能作为真实投递的可靠依据。
- * 落库后应新增 JDBC 实现并把"原子消费"改为条件 UPDATE
- * （{@code WHERE status='approved' AND consumed_at IS NULL AND (expires_at IS NULL OR expires_at > ?)}），
- * 本接口的 {@link #compareAndConsume} 语义即对应那条 SQL 的契约。
+ * <p><b>实现与持久化边界</b>：
+ * <ul>
+ *   <li>{@code app.persistence.mode=memory}（默认）：进程内存实现——重启即丢、单实例，
+ *       不能作为真实投递的可靠依据；</li>
+ *   <li>{@code app.persistence.mode=jdbc}：由 {@link JdbcApprovalRepository} 承载
+ *       {@code approvals}（V18）——重启后保留；消费/作废用单条条件 UPDATE，
+ *       审批/消费路径先取 {@code applications} 父行锁，保证跨实例串行化与原子消费。</li>
+ * </ul>
+ * 任何模式下「批准」都不等于「已投递」。
+ *
+ * <p>本接口的 {@link #compareAndConsume} 语义对应 JDBC 实现中的条件 UPDATE 契约。
  */
 public interface ApprovalRepository {
 

@@ -10,9 +10,9 @@ package com.jobpilot.application.repository;
  * 组合端口把这句话写进类型系统：{@code ApplicationMaterialRepository}
  * = 版本 + 引用，同一个实现、同一份事务边界。
  *
- * <p>实现：{@code ApplicationMaterialStore}（内存，当前装配）——落库后由
- * {@code JdbcApplicationVersionRepository} + {@code JdbcGenerationClaimRefRepository}
- * 的适配器组合替代（需先执行迁移并完成联调）。
+ * <p>实现：{@code app.persistence.mode=memory} 时为 {@code ApplicationMaterialStore}；
+ * {@code jdbc} 时为 {@code JdbcApplicationVersionRepository} +
+ * {@code JdbcGenerationClaimRefRepository} 的适配器组合（V16/V17，重启保留）。
  *
  * <p>本接口<b>不新增任何方法</b>，只做类型组合；不改变任何业务语义。
  */

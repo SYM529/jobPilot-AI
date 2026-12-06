@@ -43,10 +43,11 @@ import com.jobpilot.resume.repository.ResumeVersionRepository;
  * </ol>
  *
  * <h2>跨 Store 事务边界（如实报告）</h2>
- * <p>申请记录落 {@code applications} 表（V15）；材料版本因 Q-17/Q-18 冻结缺口
- * 在材料仓储（{@code app.persistence.mode=memory} 时为进程内存）承载——两 Store 之间**没有跨库事务**：
- * 先落申请、后写版本，版本写入失败会留下"无版本的申请"（内存缺失可重新编辑修复，
- * 不产生脏数据库行）。完整事务待 Q-17/Q-18 落地后随表迁移恢复。
+ * <p>申请记录落 {@code applications} 表（V15），材料版本落 {@code application_versions}
+ * （V16）。{@code jdbc} 模式下两者共用同一 {@code DataSource} 与事务管理器，
+ * 由 {@code @Transactional} 保证"申请 + 首版本"原子提交；{@code memory} 模式下
+ * 版本在进程内存中承载（重启丢失，见 {@code ApplicationMaterialStore}）。
+ * 版本写入失败时异常传播使事务整体回滚，不留下"无版本的申请"。
  *
  * <h2>事实引用（D-1/D-2 硬约束）</h2>
  * <ul>
@@ -134,16 +135,12 @@ public class ApplicationService {
                 ApplicationStatus.DRAFTED, ApplicationEnums.Source.MANUAL, command.notes()));
         // ⑥ 首个材料版本（kind=resume；内容可为空草稿）
         // 跨 Store 一致性策略（E.6-A1，如实声明）：
-        //  - DB 插入失败 → 内存尚未写入，零残留；
-        //  - 版本写入失败 → 异常传播使 @Transactional **整体回滚**（事务回滚保证：
-        //    DB 记录与未写成的内存版本一同消失）。catch 内的 softDelete 是
-        //    **同一事务内的标记**，不是独立补偿——它随回滚一并消除，仅对
-        //    无事务管理的仓储（测试替身/未来非事务存储）单独生效；
-        //    两种情形终态一致：该行不存在。不得宣称独立补偿（E.6-A1a 更正）；
-        //  - DB 提交时点失败（方法返回后 commit 异常）→ 内存版本残留但**不可读**：
-        //    全部读路径先查 DB（404 隔离），且同一 (user, job) 重试创建会产生新的
-        //    applicationId，不会误挂到残留版本上。该窗口无法跨 Store 原子消除，
-        //    采用"隔离不可读"策略而非伪装持久化（Q-17/Q-18 落库后消除）。
+        //  - 申请插入失败 → 版本尚未写入，零残留；
+        //  - 版本写入失败 → 异常传播使 @Transactional **整体回滚**：
+        //    jdbc 模式下申请行与版本行同事务提交/回滚；memory 模式下两者都未成功写入。
+        //    catch 内的 softDelete 是**同一事务内的标记**，不是独立补偿——它随回滚一并
+        //    消除，仅对无事务管理的仓储（测试替身）单独生效；
+        //    两种情形终态一致：该行不存在。不得宣称独立补偿（E.6-A1a 更正）。
         String content = command.content() == null ? "" : command.content();
         try {
             // E.10-C / N-7：写首版本前显式取父行锁，保持"所有版本写入路径都先锁 applications"的

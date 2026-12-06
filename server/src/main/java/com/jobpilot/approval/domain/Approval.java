@@ -18,10 +18,14 @@ import com.jobpilot.application.domain.ApplicationVersionKind;
  *   <li><b>审批 ≠ 投递/发送</b>：本类不含任何执行结果字段，消费只翻转状态并留痕。</li>
  * </ul>
  *
- * <p><b>持久化状态（如实声明）</b>：冻结表 {@code approvals} <b>尚未创建</b>
- * （FK 依赖未落库的 {@code application_versions}，Q-17/Q-18 阻断），
- * 本阶段记录承载在内存仓储中——<b>服务重启即丢失，不能作为真实投递的可靠依据</b>。
- * 落库后字段可原样平移（本 record 即未来表行）。
+ * <p><b>持久化边界（如实声明）</b>：{@code approvals} 表由 V18 创建。
+ * <ul>
+ *   <li>{@code app.persistence.mode=memory}：记录承载在内存仓储中——<b>服务重启即丢失</b>，
+ *       不能作为真实投递的可靠依据；</li>
+ *   <li>{@code app.persistence.mode=jdbc}：由 {@code JdbcApprovalRepository} 落库——
+ *       重启后保留，字段与本 record 一致。</li>
+ * </ul>
+ * 任何模式下「审批」都不等于「投递成功」。
  *
  * <p><b>{@code approvedBy}（Q-19 已裁决，E.7-D 落地）</b>：类型对应数据库
  * {@code BIGINT NULL}（V18 列 + FK → {@code users(id)}）。取值<b>只能由服务端

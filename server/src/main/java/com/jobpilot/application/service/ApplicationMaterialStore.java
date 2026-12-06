@@ -22,10 +22,9 @@ import com.jobpilot.common.exception.BusinessException;
  * 材料版本与事实引用仓储的<b>内存实现</b>（E.6-A 起承载；E.7-D 抽出端口后作为临时适配）。
  *
  * <p><b>非持久化（如实声明）</b>：本实现把版本与引用保存在进程内 Map，
- * <b>重启即丢失</b>。它现在只用于业务逻辑与回归验证；JDBC 适配器
- * （{@code JdbcApplicationVersionRepository} / {@code JdbcGenerationClaimRefRepository}）
- * 已实现但<b>未装配</b>——需先执行 V16/V17 迁移、完成联调验证后才可切换。
- * 在切换并验证之前，前端与服务<b>不得</b>把材料历史描述为持久化。
+ * <b>重启即丢失</b>，只在 {@code app.persistence.mode=memory} 时装配。
+ * {@code jdbc} 模式由 {@code JdbcApplicationVersionRepository} /
+ * {@code JdbcGenerationClaimRefRepository} 承载（V16/V17），重启后保留。
  *
  * <h2>并发语义</h2>
  * <p>追加版本在 {@code synchronized} 内完成"取最大版本号 + 写入"，

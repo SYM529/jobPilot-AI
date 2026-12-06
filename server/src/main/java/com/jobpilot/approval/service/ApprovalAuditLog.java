@@ -12,9 +12,9 @@ import com.jobpilot.approval.repository.ApprovalAuditRepository;
  * 端口后作为临时适配）。
  *
  * <p><b>非持久化（如实声明）</b>：记录保存在进程内列表，<b>重启即丢</b>；
- * 只保证"当前进程内的完整留痕"。JDBC 实现
- * （{@code JdbcApprovalAuditRepository}）已写好但<b>未装配</b>，
- * 需先执行 V12 迁移并完成联调验证。在切换前，审批仍是
+ * 只保证"当前进程内的完整留痕"。本实现只在 {@code app.persistence.mode=memory}
+ * 时装配；{@code jdbc} 模式由 {@code JdbcApprovalAuditRepository} 写入
+ * {@code action_logs}（重启保留）。在内存模式下，审批仍是
  * {@code persistence=in_memory} / {@code reliable=false}。
  *
  * <p>写入内容仅 id / 动作 / 哈希 / 原因；不含材料正文与任何凭据。

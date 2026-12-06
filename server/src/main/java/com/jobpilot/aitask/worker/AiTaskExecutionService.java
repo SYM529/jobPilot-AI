@@ -12,6 +12,7 @@ import org.springframework.scheduling.annotation.Async;
 
 import com.jobpilot.aitask.domain.AiTask;
 import com.jobpilot.aitask.domain.AiTaskType;
+import com.jobpilot.aitask.handler.AiTaskFailureException;
 import com.jobpilot.aitask.handler.AiTaskHandler;
 import com.jobpilot.aitask.repository.AiTaskRepository;
 import com.jobpilot.common.exception.BusinessException;
@@ -92,6 +93,11 @@ public class AiTaskExecutionService {
     }
 
     private static String classify(Exception ex) {
+        // 业务失败优先：保留 not_configured / ai_unavailable 等真实原因，
+        // 不要退化成异常类名。
+        if (ex instanceof AiTaskFailureException failure) {
+            return failure.errorCode();
+        }
         if (ex instanceof BusinessException business && business.errorCode() != null) {
             return business.errorCode().name();
         }

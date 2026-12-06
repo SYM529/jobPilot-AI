@@ -1,7 +1,12 @@
 package com.jobpilot.resume.extract;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -22,8 +27,10 @@ import jakarta.servlet.http.HttpServletRequest;
  * <ul>
  *   <li>{@code POST /api/v1/resumes/{resumeId}/versions/{versionId}/fact-extraction}
  *       → 启动抽取（同步执行；同一版本已有 RUNNING 任务 → 409 40907）；</li>
- *   <li>{@code GET  .../fact-extraction/latest} → 该版本最新任务（含摘要与失败原因）；</li>
- *   <li>{@code GET  .../fact-extraction/tasks} → 该版本任务历史（新→旧，可追溯）；</li>
+ *   <li>{@code GET  .../fact-extraction/latest} → 该版本最新任务
+ *       （内存实时 + {@code ai_tasks} 历史回放，含摘要与失败原因）；</li>
+ *   <li>{@code GET  .../fact-extraction/tasks} → 该版本任务历史
+ *       （新→旧，合并内存与已落库历史）；</li>
  *   <li>{@code GET  /api/v1/fact-extraction-tasks/{taskId}} → 按用户查任务；</li>
  *   <li>{@code POST /api/v1/fact-extraction-tasks/{taskId}/retry} → 重试失败任务
  *       （只允许 FAILED；失败重试上限 3 次，超出 422 42205）。</li>
@@ -42,12 +49,16 @@ public class FactExtractionController {
 
     private final ResumeFactExtractionService extractionService;
 
+    private final ExtractionHistoryService historyService;
+
     private final CurrentUserProvider currentUserProvider;
 
     public FactExtractionController(
             ResumeFactExtractionService extractionService,
+            ExtractionHistoryService historyService,
             CurrentUserProvider currentUserProvider) {
         this.extractionService = extractionService;
+        this.historyService = historyService;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -59,41 +70,51 @@ public class FactExtractionController {
             HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
         FactExtractionTask task = extractionService.start(userId, resumeId, versionId);
-        return ApiResponse.ok(TaskView.from(task), RequestIdFilter.currentRequestId(httpRequest));
+        return ApiResponse.ok(TaskView.from(task, true), RequestIdFilter.currentRequestId(httpRequest));
     }
 
-    /** 该版本最新任务。 */
+    /** 该版本最新任务（内存实时任务优先，其次回放持久化历史）。 */
     @GetMapping("/api/v1/resumes/{resumeId}/versions/{versionId}/fact-extraction/latest")
     public ApiResponse<TaskView> latest(
             @PathVariable("resumeId") long resumeId,
             @PathVariable("versionId") long versionId,
             HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        FactExtractionTask task = extractionService.latestTask(userId, versionId)
-                .orElseThrow(() -> new BusinessException(ApiErrorCode.EXTRACTION_TASK_NOT_FOUND, null));
-        return ApiResponse.ok(TaskView.from(task), RequestIdFilter.currentRequestId(httpRequest));
+        List<MergedTask> merged = mergedTasks(userId, versionId);
+        if (merged.isEmpty()) {
+            throw new BusinessException(ApiErrorCode.EXTRACTION_TASK_NOT_FOUND, null);
+        }
+        MergedTask latest = merged.get(0);
+        return ApiResponse.ok(
+                TaskView.from(latest.task(), latest.retryable()),
+                RequestIdFilter.currentRequestId(httpRequest));
     }
 
-    /** 该版本任务历史（新→旧）。 */
+    /** 该版本任务历史（新→旧；合并内存实时任务与持久化历史）。 */
     @GetMapping("/api/v1/resumes/{resumeId}/versions/{versionId}/fact-extraction/tasks")
     public ApiResponse<List<TaskView>> tasks(
             @PathVariable("resumeId") long resumeId,
             @PathVariable("versionId") long versionId,
             HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        List<TaskView> tasks = extractionService.listTasks(userId, versionId)
-                .stream().map(TaskView::from).toList();
+        List<TaskView> tasks = mergedTasks(userId, versionId).stream()
+                .map(item -> TaskView.from(item.task(), item.retryable()))
+                .toList();
         return ApiResponse.ok(tasks, RequestIdFilter.currentRequestId(httpRequest));
     }
 
-    /** 按用户查任务。 */
+    /** 按用户查任务（内存实时任务优先，其次回放持久化历史）。 */
     @GetMapping("/api/v1/fact-extraction-tasks/{taskId}")
     public ApiResponse<TaskView> task(
             @PathVariable("taskId") String taskId, HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        FactExtractionTask task = extractionService.findTask(userId, taskId)
-                .orElseThrow(() -> new BusinessException(ApiErrorCode.EXTRACTION_TASK_NOT_FOUND, null));
-        return ApiResponse.ok(TaskView.from(task), RequestIdFilter.currentRequestId(httpRequest));
+        Optional<FactExtractionTask> live = extractionService.findTask(userId, taskId);
+        TaskView view = live.map(task -> TaskView.from(task, true))
+                .orElseGet(() -> historyService.findTask(userId, taskId)
+                        .map(item -> TaskView.from(item.task(), false))
+                        .orElseThrow(() -> new BusinessException(
+                                ApiErrorCode.EXTRACTION_TASK_NOT_FOUND, null)));
+        return ApiResponse.ok(view, RequestIdFilter.currentRequestId(httpRequest));
     }
 
     /** 重试失败任务。 */
@@ -102,19 +123,20 @@ public class FactExtractionController {
             @PathVariable("taskId") String taskId, HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
         FactExtractionTask task = extractionService.retry(userId, taskId);
-        return ApiResponse.ok(TaskView.from(task), RequestIdFilter.currentRequestId(httpRequest));
+        return ApiResponse.ok(TaskView.from(task, true), RequestIdFilter.currentRequestId(httpRequest));
     }
 
     /**
      * 抽取质量统计（E.5-E）。
      *
-     * <p>只聚合当前内存中的任务历史（重启丢失、容量上限内），如实声明口径；
-     * 透明计数，不作为能力宣传或准确率。
+     * <p>合并当前进程任务与 {@code ai_tasks} 已落库历史（同 taskId 以内存为准），
+     * jdbc 模式重启后统计不会归零；透明计数，不作为能力宣传或准确率。
      */
     @GetMapping("/api/v1/fact-extraction-tasks/stats")
     public ApiResponse<StatsView> stats(HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        ResumeFactExtractionService.QualityStats stats = extractionService.qualityStats(userId);
+        ResumeFactExtractionService.QualityStats stats =
+                ResumeFactExtractionService.aggregate(mergedAllTasks(userId));
         return ApiResponse.ok(
                 new StatsView(
                         stats.taskCount(), stats.succeededCount(), stats.failedCount(),
@@ -129,10 +151,76 @@ public class FactExtractionController {
     }
 
     // ------------------------------------------------------------------
+    // 内存 + 持久化历史合并
+    // ------------------------------------------------------------------
+
+    /**
+     * 合并当前进程的实时任务与 {@code ai_tasks} 中已落库的历史（新→旧）。
+     *
+     * <ul>
+     *   <li>同 taskId 以内存为准（内存是实时状态，含 RUNNING 与重试）；</li>
+     *   <li>没有抽取任务 id 的持久化失败记录使用合成 id；本进程已有实时任务时跳过，
+     *       避免同一失败展示两条（重启后内存为空，历史才回放）；</li>
+     *   <li>只有内存任务可重试；回放任务标记 {@code retryable=false}。</li>
+     * </ul>
+     */
+    private List<MergedTask> mergedTasks(long userId, long resumeVersionId) {
+        List<FactExtractionTask> live = extractionService.listTasks(userId, resumeVersionId);
+        Map<String, MergedTask> byId = new LinkedHashMap<>();
+        for (FactExtractionTask task : live) {
+            byId.put(task.taskId(), new MergedTask(task, true));
+        }
+        for (ExtractionHistoryService.PersistedTask item
+                : historyService.listTasks(userId, resumeVersionId)) {
+            String taskId = item.task().taskId();
+            if (byId.containsKey(taskId)) {
+                continue;
+            }
+            if (item.syntheticId() && !live.isEmpty()) {
+                continue;
+            }
+            byId.put(taskId, new MergedTask(item.task(), false));
+        }
+        List<MergedTask> merged = new ArrayList<>(byId.values());
+        merged.sort(Comparator.comparing(
+                (MergedTask item) -> item.task().createdAt()).reversed());
+        return merged;
+    }
+
+    private record MergedTask(FactExtractionTask task, boolean retryable) {
+    }
+
+    /**
+     * 统计用的全量合并（跨简历版本）：内存实时任务 + {@code ai_tasks} 历史。
+     *
+     * <p>去重规则与按版本查询一致：同 taskId 以内存为准；合成 id 的持久化失败记录
+     * 只在「该版本本进程没有实时任务」时保留，避免与新失败记录重复计数。
+     */
+    private List<FactExtractionTask> mergedAllTasks(long userId) {
+        List<FactExtractionTask> live = extractionService.listAllTasks(userId);
+        Map<String, FactExtractionTask> byId = new LinkedHashMap<>();
+        for (FactExtractionTask task : live) {
+            byId.put(task.taskId(), task);
+        }
+        for (ExtractionHistoryService.PersistedTask item : historyService.listAll(userId)) {
+            String taskId = item.task().taskId();
+            if (byId.containsKey(taskId)) {
+                continue;
+            }
+            if (item.syntheticId() && live.stream().anyMatch(
+                    task -> task.resumeVersionId() == item.task().resumeVersionId())) {
+                continue;
+            }
+            byId.put(taskId, item.task());
+        }
+        return List.copyOf(byId.values());
+    }
+
+    // ------------------------------------------------------------------
     // 视图
     // ------------------------------------------------------------------
 
-    /** 任务视图（含摘要；摘要只在成功时非空）。 */
+    /** 任务视图（含摘要；摘要只在成功时非空；retryable 表示是否可走内存重试端点）。 */
     public record TaskView(
             String taskId,
             long resumeId,
@@ -143,9 +231,10 @@ public class FactExtractionController {
             int maxFailedRetries,
             Instant createdAt,
             Instant finishedAt,
-            SummaryView summary) {
+            SummaryView summary,
+            boolean retryable) {
 
-        static TaskView from(FactExtractionTask task) {
+        static TaskView from(FactExtractionTask task, boolean retryable) {
             SummaryView summary = task.summary() == null
                     ? null
                     : new SummaryView(
@@ -179,7 +268,7 @@ public class FactExtractionController {
                     task.taskId(), task.resumeId(), task.resumeVersionId(),
                     task.status().name(), task.failureReason(),
                     task.retryCount(), FactExtractionTask.MAX_FAILED_RETRIES,
-                    task.createdAt(), task.finishedAt(), summary);
+                    task.createdAt(), task.finishedAt(), summary, retryable);
         }
     }
 

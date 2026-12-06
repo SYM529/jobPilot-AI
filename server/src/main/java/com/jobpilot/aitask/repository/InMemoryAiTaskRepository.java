@@ -190,6 +190,13 @@ public class InMemoryAiTaskRepository implements AiTaskRepository {
         return released;
     }
 
+    /** 测试支持：清空全部任务（等价于进程重启后的内存状态）。 */
+    public synchronized void clear() {
+        rows.clear();
+        idempotencyIndex.clear();
+        sequence = 0;
+    }
+
     private Row owned(long id, String workerId, long leaseGeneration) {
         Row row = rows.get(id);
         if (row == null || row.status != AiTaskStatus.RUNNING

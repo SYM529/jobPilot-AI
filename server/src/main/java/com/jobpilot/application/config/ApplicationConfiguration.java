@@ -39,7 +39,7 @@ import com.jobpilot.resume.repository.ResumeVersionRepository;
  * {@code app.persistence.mode} 决定（{@code memory} 默认 / {@code jdbc}），
  * 具体 Bean 在 {@link com.jobpilot.config.PersistenceConfiguration} 中互斥装配；
  * 本类只依赖端口 {@link ApplicationMaterialRepository}，<b>不含任何模式分支</b>。
- * {@code memory} 模式仍是进程内存、重启丢失；{@code jdbc} 模式需已执行 V16–V18 迁移。
+ * {@code memory} 模式仍是进程内存、重启丢失；{@code jdbc} 模式需已执行 V16–V21 迁移。
  *
  * <p><b>生成器切换（E.6-B1-c）</b>：{@code app.generation.generator} 严格二选一，
  * 两个实现互斥装配：

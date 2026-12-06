@@ -25,9 +25,10 @@ import com.jobpilot.application.domain.ApplicationVersionKind;
  *
  * <h2>实现</h2>
  * <ul>
- *   <li>{@code ApplicationMaterialStore}（内存，当前装配）：重启丢失，<b>非持久化</b>；</li>
- *   <li>{@link JdbcApplicationVersionRepository}（JDBC，已实现但<b>未装配</b>）：
- *       等待数据库迁移执行与联调验证后切换。</li>
+ *   <li>{@code ApplicationMaterialStore}（内存）：{@code app.persistence.mode=memory} 时装配，
+ *       重启丢失、<b>非持久化</b>；</li>
+ *   <li>{@link JdbcApplicationVersionRepository}（JDBC）：{@code jdbc} 模式装配，
+ *       落 {@code application_versions}（V16），重启后保留。</li>
  * </ul>
  */
 public interface ApplicationVersionRepository {

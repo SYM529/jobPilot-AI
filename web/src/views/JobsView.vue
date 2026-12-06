@@ -623,6 +623,10 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
   flex-wrap: wrap;
 }
 
+.mb8 {
+  margin-bottom: 8px;
+}
+
 .head-actions {
   display: flex;
   gap: 8px;

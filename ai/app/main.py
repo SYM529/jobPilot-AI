@@ -26,7 +26,8 @@ app = FastAPI(
     version="0.0.0",
     description=(
         "JobPilot AI service（E.2-A 基础设施）。"
-        "仅提供健康检查与能力清单；业务能力尚未实现。"
+        "提供文档解析、事实抽取、语义审查等内部能力；"
+        "未配置的模型能力如实返回 NOT_CONFIGURED，不伪装成功。"
     ),
 )
 

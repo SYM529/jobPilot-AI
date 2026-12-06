@@ -95,7 +95,7 @@ const extractionDialogVisible = ref(false)
 const extractionTask = ref<ExtractionTask | null>(null)
 const extractionVersionId = ref<number | null>(null)
 const extractionLoading = ref(false)
-/** E.5-D：任务历史为空时的如实提示（内存历史，服务重启后不可用）。 */
+/** E.5-D：任务历史为空时的如实提示（可重新发起，不伪造历史）。 */
 const extractionHistoryUnavailable = ref(false)
 const extractionError = ref<string | null>(null)
 const extractionActionNotice = ref<{ type: 'success' | 'error' | 'warning' | 'info'; text: string } | null>(null)
@@ -208,11 +208,11 @@ function rejectReasonLabel(reason: string): string {
 async function loadExtractionTasks(versionId: number): Promise<void> {
   extractionLoading.value = true
   try {
-    // 先看历史（含最近一次结果）；没有历史才清空
+    // 先看历史（含最近一次结果）；没有历史才清空。
+    // 异步抽取已完成的结果在 jdbc 模式下会持久化（重启后可回放）；
+    // 服务以内存模式运行时仍可能丢失——空列表按"暂无记录、可重新发起"如实呈现。
     const tasks = await listFactExtractionTasks(selected.value!.id, versionId)
     extractionTask.value = tasks.length > 0 ? tasks[0] : null
-    // E.5-D：任务历史保存在服务内存中——空列表意味着"暂无记录（可能因服务重启丢失）"，
-    // 如实提示"可重新发起"，绝不把丢失的历史显示成运行中或成功
     extractionHistoryUnavailable.value = tasks.length === 0
   } catch (error) {
     extractionError.value = error instanceof ApiError ? error.toDisplayText() : '抽取任务加载失败'
@@ -301,7 +301,7 @@ async function pollExtractionTask(
     }
     return
   }
-  // 异步任务结果只有计数；回读抽取任务以展示 created/rejected 明细
+  // result_json 已含完整摘要；这里仍回读 latest，拿合并内存与历史后的最新任务视图
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
       extractionTask.value = await getLatestFactExtraction(resumeId, versionId)
@@ -837,16 +837,23 @@ function formatTime(value: string | null): string {
             <span class="extract-meta">任务 {{ extractionTask.taskId }}</span>
             <span v-if="extractionTask.status === 'FAILED'" class="extract-meta extract-fail">
               {{ extractionTask.failureReason ? failureReasonText(extractionTask.failureReason) : '' }}
-              （失败重试 {{ extractionTask.retryCount }}/{{ extractionTask.maxFailedRetries }} 次）
+              <template v-if="extractionTask.retryable !== false">
+                （失败重试 {{ extractionTask.retryCount }}/{{ extractionTask.maxFailedRetries }} 次）
+              </template>
+              <template v-else>
+                （服务端已重试 {{ extractionTask.retryCount }} 次；历史记录不可在此重试）
+              </template>
             </span>
             <span class="spacer" />
-            <el-button v-if="extractionTask.status === 'FAILED'" size="small" type="warning" plain
+            <el-button
+              v-if="extractionTask.status === 'FAILED' && extractionTask.retryable !== false"
+              size="small" type="warning" plain
               :disabled="extractionTask.retryCount >= extractionTask.maxFailedRetries"
               @click="extractionVersionId !== null && retryExtraction(extractionVersionId)">
               重试
             </el-button>
             <el-button v-if="extractionVersionId !== null" size="small" type="primary" plain
-              :disabled="extractionTask.status === 'RUNNING'"
+              :disabled="extractionTask.status === 'RUNNING' && extractionTask.retryable !== false"
               @click="confirmReExtraction(extractionVersionId)">
               重新抽取
             </el-button>
@@ -914,7 +921,7 @@ function formatTime(value: string | null): string {
         <el-alert v-if="extractionHistoryUnavailable && !extractionTask && !extractionLoading"
           class="mb8" type="info" :closable="false" show-icon
           title="暂无任务记录"
-          description="任务历史保存在服务内存中，服务重启后不可用。你可以随时重新发起抽取；已创建的事实不会丢失。" />
+          description="任务历史来自已落库的异步抽取结果（jdbc 模式重启后仍可回放；内存模式可能丢失）。你可以随时重新发起抽取；已创建的事实不会丢失。" />
         <div v-if="extractionVersionId !== null && !extractionTask" class="actions">
           <el-button type="primary" :loading="extractionLoading"
             @click="startExtraction(extractionVersionId)">开始抽取</el-button>

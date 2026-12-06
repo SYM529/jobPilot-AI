@@ -24,7 +24,7 @@ import com.jobpilot.resume.repository.ResumeVersionRepository;
  * <ol>
  *   <li>校验简历版本归属（404 40404）——用户与简历版本强绑定；</li>
  *   <li>防重复提交：同一用户同一版本已有 RUNNING 任务 → 409 40907；</li>
- *   <li>创建 RUNNING 任务（内存注册表，见缺口报告）；</li>
+ *   <li>创建 RUNNING 任务（内存实时记录；异步历史由 {@code ai_tasks} 回放）；</li>
  *   <li>调抽取器（内部 AI 服务，HMAC；未配置如实失败 {@code not_configured}）；</li>
  *   <li>独立校验层逐条核验（偏移/逐字/段落/类别）；</li>
  *   <li>整批事务入库（{@link ClaimService#submitExtractedCandidates}）：
@@ -104,17 +104,28 @@ public class ResumeFactExtractionService {
         return registry.latestForVersion(userId, resumeVersionId);
     }
 
+    /** 该用户当前进程的全部任务（新→旧；质量统计与 `ai_tasks` 历史合并用）。 */
+    public List<FactExtractionTask> listAllTasks(long userId) {
+        return registry.listAll(userId);
+    }
+
     /**
      * 抽取质量统计（E.5-E）。
      *
      * <p><b>口径（透明计数，不加权、不宣传准确率）</b>：
-     * 只聚合<b>当前内存中的</b>任务历史；按抽取器版本分组统计原始候选、
+     * 只聚合当前进程内存中的任务；调用方（控制器）会先与
+     * {@code ai_tasks} 回放历史合并再调用 {@link #aggregate(List)}——
+     * 这样 jdbc 模式重启后统计不会归零。按抽取器版本分组统计原始候选、
      * 通过校验、拒绝、重复跳过、实际创建——<b>拒绝不是成功、跳过不是新建</b>，
      * 五类数字分开呈现；没有人工标注样本，不声称准确率。
      * 该结构即为"版本对比基础"：真实模型接入后按同一口径追加分组即可。
      */
     public QualityStats qualityStats(long userId) {
-        List<FactExtractionTask> tasks = registry.listAll(userId);
+        return aggregate(registry.listAll(userId));
+    }
+
+    /** 聚合一组任务（内存实时 + 已落库历史），口径与 {@link #qualityStats(long)} 一致。 */
+    public static QualityStats aggregate(List<FactExtractionTask> tasks) {
         int succeeded = 0;
         int failed = 0;
         int retryFailures = 0;
@@ -152,7 +163,7 @@ public class ResumeFactExtractionService {
     /**
      * 质量统计视图。
      *
-     * @param taskCount     内存中的任务总数
+     * @param taskCount     参与统计的任务总数（内存实时 + 已落库历史）
      * @param succeededCount 成功任务数
      * @param failedCount   失败任务数
      * @param retryFailures 失败重试累计次数

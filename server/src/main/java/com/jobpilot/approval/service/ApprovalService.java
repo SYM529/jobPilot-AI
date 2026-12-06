@@ -124,9 +124,9 @@ public class ApprovalService {
      * <p><b>进程内临界区（E.6-C1）</b>：同一申请同一材料类型的
      * "幂等检查 → 旧批准作废 → 新批准插入"必须整体串行——否则两个并发请求
      * 分别批准不同版本时，各自都看不到对方的新批准，终态会并存两条 APPROVED
-     * （E.6-C 最终审计项 2 FAIL）。本锁<b>只保证当前 JVM 单实例</b>；
-     * 跨实例安全需落库后的数据库约束/条件更新（Q-17/Q-18 解除后），
-     * 本类不宣称跨实例安全。
+     * （E.6-C 最终审计项 2 FAIL）。JDBC 模式另由
+     * {@link ApprovalRepository#lockApplicationForApproval} 取 {@code applications}
+     * 父行锁实现跨实例串行化；本 JVM 锁只覆盖内存模式与同实例并发。
      */
     @Transactional(rollbackFor = Exception.class)
     public Approval approve(long userId, long applicationId, ApproveCommand command) {

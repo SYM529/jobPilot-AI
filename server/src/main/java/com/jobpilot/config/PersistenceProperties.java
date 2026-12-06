@@ -34,7 +34,7 @@ public class PersistenceProperties {
     /** 内存模式（默认）：非持久化，重启丢失。 */
     public static final String MODE_MEMORY = "memory";
 
-    /** JDBC 模式：需要已执行 V16–V18 迁移的真实数据库。 */
+    /** JDBC 模式：需要已执行 V16–V21 迁移的真实数据库。 */
     public static final String MODE_JDBC = "jdbc";
 
     private String mode = MODE_MEMORY;

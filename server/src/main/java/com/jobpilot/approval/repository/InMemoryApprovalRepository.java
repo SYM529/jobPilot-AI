@@ -16,8 +16,9 @@ import com.jobpilot.approval.domain.ApprovalStatus;
  *
  * <h2>可靠性声明（必须如实理解，不得冒充可靠审批）</h2>
  * <ul>
- *   <li><b>不持久化</b>：服务重启即丢失全部审批记录（{@code approvals} 表未建，
- *       FK 依赖未落库的 {@code application_versions}，Q-17/Q-18 阻断）；</li>
+ *   <li><b>不持久化</b>：本实现服务重启即丢失全部审批记录（只在
+ *       {@code app.persistence.mode=memory} 时装配；{@code jdbc} 模式由
+ *       {@link JdbcApprovalRepository} 写入 V18 {@code approvals} 表）；</li>
  *   <li><b>单实例</b>：{@code synchronized} 只提供当前 JVM 内的原子性，
  *       多实例部署下消费竞态不受保护；</li>
  *   <li>因此本实现只用于<b>业务逻辑与回归验证</b>，API 响应必须标注
@@ -25,7 +26,7 @@ import com.jobpilot.approval.domain.ApprovalStatus;
  *       不得据此执行真实投递/发送。</li>
  * </ul>
  *
- * <p>落库后：{@link #compareAndConsume} 应对应单条条件 UPDATE
+ * <p>{@code jdbc} 模式的 {@link JdbcApprovalRepository#compareAndConsume} 对应单条条件 UPDATE
  * （状态 + {@code consumed_at IS NULL} + 过期条件），与 E.5-E1 的 CAS 同口径。
  */
 public class InMemoryApprovalRepository implements ApprovalRepository {

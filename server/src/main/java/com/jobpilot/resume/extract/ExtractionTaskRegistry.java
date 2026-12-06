@@ -12,9 +12,10 @@ import java.util.UUID;
 /**
  * 抽取任务注册表（E.5-C，<b>进程内存实现</b>）。
  *
- * <p><b>为什么是内存</b>：V1–V14 没有 AI 任务表，冻结 SQL 不得修改——
- * 本阶段以内存注册表落地"创建/查询/重试/防重复提交"的完整行为，
- * 并在阶段报告中单列持久化缺口（建议 V15 建表后平移，字段与本任务模型一致）。
+ * <p><b>定位</b>：V21 已建 {@code ai_tasks}，但本注册表仍是<b>当前进程</b>的实时记录：
+ * 承载"创建/查询/重试/防重复提交"与同步端点的任务。异步抽取完成后的历史由
+ * {@link ExtractionHistoryService} 从 {@code ai_tasks.result_json} 回放，
+ * 二者由控制器按 taskId 合并（同 id 以内存为准）。
  *
  * <h2>防并发重复提交</h2>
  * <p>{@link #createIfAbsent} 在同一把锁内完成"查活跃 + 建任务"，
@@ -24,10 +25,9 @@ import java.util.UUID;
  * <h2>隔离与追溯</h2>
  * <ul>
  *   <li>所有查询带 {@code userId}：跨用户读任务在接口层不可达；</li>
- *   <li>每用户保留最近 {@value #MAX_HISTORY_PER_USER} 条任务——这是<b>内存实现的
- *       容量上限，不是业务规则</b>：落库（V15+）后应取消该上限，以数据库为准；
- *       服务重启后内存历史即不可用，前端必须按"历史不可用、可重新发起"呈现，
- *       不得把丢失的历史显示成运行中或成功。</li>
+ *   <li>每用户保留最近 {@value #MAX_HISTORY_PER_USER} 条任务——这是<b>内存实时记录的
+ *       容量上限，不是业务规则</b>；跨重启历史由 {@link ExtractionHistoryService}
+ *       从 {@code ai_tasks} 回放，不受该上限约束。</li>
  * </ul>
  */
 public final class ExtractionTaskRegistry {
@@ -110,8 +110,9 @@ public final class ExtractionTaskRegistry {
     /**
      * 该用户全部任务（新→旧；E.5-E 质量统计用）。
      *
-     * <p>统计口径如实声明：只覆盖<b>当前内存中的</b>历史（重启丢失、容量上限内），
-     * 不冒充全量统计。
+     * <p>本方法只返回<b>当前进程内存</b>中的记录（重启丢失、容量上限内）；
+     * 接口层的质量统计会再与 {@link ExtractionHistoryService} 回放的
+     * {@code ai_tasks} 历史合并，不把内存部分冒充成全量。
      */
     public synchronized List<FactExtractionTask> listAll(long userId) {
         LinkedHashMap<String, FactExtractionTask> tasks = byUser.get(userId);

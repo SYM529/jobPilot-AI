@@ -22,8 +22,8 @@ import com.jobpilot.application.domain.GenerationClaimRefRole;
  *   <li><b>租户隔离</b>：查询同时要求 {@code userId}（V17 复合外键把"用户 + 版本 + 事实"绑定）。</li>
  * </ul>
  *
- * <p>实现：{@code ApplicationMaterialStore}（内存，当前装配）与
- * {@link JdbcGenerationClaimRefRepository}（JDBC，已实现但<b>未装配</b>）。
+ * <p>实现：{@code app.persistence.mode=memory} 时为 {@code ApplicationMaterialStore}；
+ * {@code jdbc} 时为 {@link JdbcGenerationClaimRefRepository}（V17，重启保留）。
  */
 public interface GenerationClaimRefRepository {
 

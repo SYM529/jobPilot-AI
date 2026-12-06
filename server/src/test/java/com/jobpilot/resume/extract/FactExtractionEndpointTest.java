@@ -20,6 +20,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.jobpilot.aitask.domain.AiTask;
+import com.jobpilot.aitask.domain.AiTaskType;
+import com.jobpilot.aitask.repository.InMemoryAiTaskRepository;
 import com.jobpilot.auth.AuthTestFixtures;
 import com.jobpilot.auth.config.AuthProperties;
 import com.jobpilot.auth.identity.SecurityContextCurrentUserProvider;
@@ -59,6 +62,20 @@ class FactExtractionEndpointTest {
 
     private static final String RESUME_TEXT = "专业技能：\n熟悉 Java 与 Spring Boot\n";
 
+    /** 模拟另一个进程写下的成功结果（重启后只剩 ai_tasks.result_json）。 */
+    private static final String PERSISTED_RESULT = """
+            {"extractionTaskId":"fet_persisted001","status":"SUCCEEDED","summary":{
+              "extractorVersion":"rules-stub-1","modelStatus":"NOT_CONFIGURED","realModel":false,
+              "inputTextLength":31,"candidateCount":2,"validCount":2,"createdCount":1,
+              "duplicateSkippedCount":1,"batchDuplicateCount":0,
+              "rejected":[{"category":"skill","factText":"未定位事实","evidenceText":null,
+                "reason":"no_reliable_evidence"}],
+              "created":[{"claimId":"c1","claimFamilyId":"cf1","claimType":"skill",
+                "claimText":"熟悉 Java","verificationStatus":"needs_review","evidenceId":"e1",
+                "evidenceText":"熟悉 Java",
+                "locator":{"page":null,"paragraph":2,"charStart":6,"charEnd":13}}]}}
+            """;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -75,6 +92,9 @@ class FactExtractionEndpointTest {
     private ExtractionTaskRegistry registry;
 
     @Autowired
+    private InMemoryAiTaskRepository aiTasks;
+
+    @Autowired
     private StubFactExtractor extractor;
 
     @BeforeEach
@@ -82,6 +102,7 @@ class FactExtractionEndpointTest {
         versions.clear();
         claims.clear();
         registry.clear();
+        aiTasks.clear();
         extractor.next = StubFactExtractor.success();
     }
 
@@ -171,6 +192,76 @@ class FactExtractionEndpointTest {
                         .header("Authorization", bearer(OWNER)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(1));
+    }
+
+    @Test
+    @DisplayName("重启后历史可回放：持久化任务可读、不可重试、跨用户不可见")
+    void persistedHistoryIsRestored() throws Exception {
+        long versionId = createVersion(OWNER);
+        completeAiTask(OWNER, versionId, PERSISTED_RESULT);
+
+        mockMvc.perform(get("/api/v1/resumes/" + RESUME_ID + "/versions/" + versionId
+                        + "/fact-extraction/tasks")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1))
+                .andExpect(jsonPath("$.data[0].taskId").value("fet_persisted001"))
+                .andExpect(jsonPath("$.data[0].status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.data[0].retryable").value(false))
+                .andExpect(jsonPath("$.data[0].summary.createdCount").value(1))
+                .andExpect(jsonPath("$.data[0].summary.created[0].claimText").value("熟悉 Java"))
+                .andExpect(jsonPath("$.data[0].summary.created[0].locator.charStart").value(6))
+                .andExpect(jsonPath("$.data[0].summary.rejected.length()").value(1));
+
+        mockMvc.perform(get("/api/v1/resumes/" + RESUME_ID + "/versions/" + versionId
+                        + "/fact-extraction/latest")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.taskId").value("fet_persisted001"));
+
+        mockMvc.perform(get("/api/v1/fact-extraction-tasks/fet_persisted001")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.retryable").value(false));
+
+        // 跨用户读不到他人的持久化历史
+        mockMvc.perform(get("/api/v1/resumes/" + RESUME_ID + "/versions/" + versionId
+                        + "/fact-extraction/latest")
+                        .header("Authorization", bearer(OTHER)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40408));
+    }
+
+    @Test
+    @DisplayName("重启后质量统计包含持久化历史：不再归零")
+    void statsIncludesPersistedHistory() throws Exception {
+        long versionId = createVersion(OWNER);
+        completeAiTask(OWNER, versionId, PERSISTED_RESULT);
+
+        mockMvc.perform(get("/api/v1/fact-extraction-tasks/stats")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.taskCount").value(1))
+                .andExpect(jsonPath("$.data.succeededCount").value(1))
+                .andExpect(jsonPath("$.data.failedCount").value(0))
+                .andExpect(jsonPath("$.data.byExtractor[0].extractorVersion").value("rules-stub-1"))
+                .andExpect(jsonPath("$.data.byExtractor[0].candidateCount").value(2))
+                .andExpect(jsonPath("$.data.byExtractor[0].validCount").value(2))
+                .andExpect(jsonPath("$.data.byExtractor[0].rejectedCount").value(1))
+                .andExpect(jsonPath("$.data.byExtractor[0].createdCount").value(1));
+    }
+
+    private void completeAiTask(long userId, long versionId, String resultJson) {
+        String payload = "{\"resumeId\":" + RESUME_ID
+                + ",\"resumeVersionId\":" + versionId + "}";
+        AiTask queued = aiTasks.enqueue(
+                userId, AiTaskType.FACT_EXTRACTION, "history-" + versionId, payload);
+        Instant now = Instant.parse("2026-11-27T12:00:00Z");
+        AiTask claimed = aiTasks.claimNext("test-worker", now, 60)
+                .orElseThrow(() -> new IllegalStateException("没有可领取的任务"));
+        org.assertj.core.api.Assertions.assertThat(claimed.id()).isEqualTo(queued.id());
+        aiTasks.markCompleted(
+                claimed.id(), "test-worker", claimed.leaseGeneration(), resultJson, now);
     }
 
     // ------------------------------------------------------------------
@@ -316,6 +407,17 @@ class FactExtractionEndpointTest {
         public ExtractionTaskRegistry extractionTaskRegistry() {
             return new ExtractionTaskRegistry(
                     Clock.fixed(Instant.parse("2026-11-27T12:00:00Z"), ZoneOffset.UTC));
+        }
+
+        @Bean
+        public InMemoryAiTaskRepository aiTaskRepository() {
+            return new InMemoryAiTaskRepository(
+                    Clock.fixed(Instant.parse("2026-11-27T12:00:00Z"), ZoneOffset.UTC));
+        }
+
+        @Bean
+        public ExtractionHistoryService extractionHistoryService(InMemoryAiTaskRepository aiTasks) {
+            return new ExtractionHistoryService(aiTasks);
         }
 
         @Bean
