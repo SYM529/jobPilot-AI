@@ -26,11 +26,11 @@ spring:
       validation-timeout: 3000
 
 # ------------------------------------------------------------
-# E.7-E：存储模式（材料版本 / 事实引用 / 审批 / 审批审计）
-#   · memory（默认）：进程内存，重启丢失、单实例；审批仍标注
-#     persistence=in_memory / reliable=false，不随本配置改变
-#   · jdbc：需已执行 V16–V18 迁移的真实数据库；缺 DataSource 时启动失败，
-#     不静默回退 memory。切换后仍不得宣称"可靠审批"直到联调验证完成
+# E.7-E：存储模式（材料版本 / 事实引用 / 审批 / 审批审计 / ai_tasks）
+#   · memory（默认）：进程内存，重启丢失、单实例；审批标注
+#     persistence=in_memory / reliable=false
+#   · jdbc：需已执行 V16–V21 迁移的真实数据库；缺 DataSource 时启动失败，
+#     不静默回退 memory。审批标注 persistence=database / reliable=true
 #   · 非法取值在绑定阶段失败（app.persistence.mode 只允许 memory|jdbc）
 # ------------------------------------------------------------
 app:

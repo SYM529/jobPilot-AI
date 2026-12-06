@@ -22,8 +22,8 @@ import com.jobpilot.match.domain.MatchVerdict;
  * 不传应用时间——与 jobs/resumes 的既有约定一致。
  *
  * <p><b>状态</b>：Q-15/Q-16/FK 已于 E.4-B 经用户正式裁决（V9 建表 + V10/V11 增量落实），
- * 但**迁移一律未执行**。因此本类属于"代码就绪、实机 BLOCKED"：
- * 没有数据库时不会被调用，相关集成测试如实标记 BLOCKED，绝不伪造通过。
+ * 迁移已执行到 V21；真实 SQL 由 {@code JdbcJobMatchRepositoryTest} 覆盖
+ * （需真实 MySQL，未配置时跳过）。
  */
 @Repository
 public class JdbcJobMatchRepository implements JobMatchRepository {

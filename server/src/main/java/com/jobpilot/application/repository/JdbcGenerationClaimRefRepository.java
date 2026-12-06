@@ -20,10 +20,10 @@ import com.jobpilot.common.api.ApiErrorCode;
 import com.jobpilot.common.exception.BusinessException;
 
 /**
- * {@code generation_claim_refs}（V17）的 JDBC 适配器（E.7-D 实现，<b>尚未装配</b>）。
+ * {@code generation_claim_refs}（V17）的 JDBC 适配器（E.7-D 实现，
+ * 由 {@code JdbcApplicationMaterialRepository} 在 jdbc 模式组合装配）。
  *
- * <p>未装配原因同 {@link JdbcApplicationVersionRepository}：V17 未执行、无数据库可连，
- * 且同一接口已有内存实现——加 Spring 注解会造成注入歧义。本类<b>无任何注解</b>。
+ * <p>本类<b>无 Spring 类级注解</b>，与内存实现互斥。
  *
  * <h2>与 DDL 的对应（V17）</h2>
  * <pre>

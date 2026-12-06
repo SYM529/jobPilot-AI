@@ -18,13 +18,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@link ApplicationProgressAuditLog} 的 JDBC 适配器（写 {@code action_logs}，
- * {@code entity_type='application'}；E.16 实现，<b>尚未装配</b>）。
+ * {@code entity_type='application'}；E.16 实现，{@code app.persistence.mode=jdbc} 时装配）。
  *
  * <p>模式与 {@code JdbcApprovalAuditRepository} 一致：只追加（INSERT/SELECT，无
  * UPDATE/DELETE）；{@code after_json} 只放稳定键值串（{@code {"summary": "..."}}），
  * <b>不写用户备注正文、简历内容、令牌或密钥</b>；{@code ip/user_agent} 留空。
  *
- * <p><b>未验证（BLOCKED）</b>：实际插入、JSON 列往返、entity_id 映射——均需 MySQL 环境。
+ * <p>真实插入与 JSON 往返由 JDBC 集成测试覆盖（需真实 MySQL，未配置时跳过）。
  */
 public class JdbcApplicationProgressAuditLog implements ApplicationProgressAuditLog {
 

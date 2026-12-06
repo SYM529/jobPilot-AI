@@ -13,16 +13,16 @@ import com.jobpilot.application.domain.ApplicationVersionKind;
 import com.jobpilot.application.domain.GenerationClaimRef;
 
 /**
- * {@link ApplicationMaterialRepository} 的 JDBC 组合实现（E.7-D1，<b>尚未装配</b>）。
+ * {@link ApplicationMaterialRepository} 的 JDBC 组合实现（E.7-D1，{@code app.persistence.mode=jdbc} 时装配）。
  *
  * <p><b>存在理由</b>：服务层依赖的是"版本 + 引用"的组合端口
  * （{@link ApplicationMaterialRepository}），而 JDBC 侧拆成两个适配器。
- * 没有本类，切到 JDBC 时组合端口无实现可用——这是接线前的最后一块拼图。
+ * 本类把两者组合为同一端口。
  *
  * <p><b>同一数据源</b>：两个委托对象由<b>同一个</b> {@link JdbcTemplate} 构造，
  * 因此它们共享同一 {@code DataSource} 与事务管理器；服务层的一个
  * {@code @Transactional} 方法内，"建版本 + 写引用 + 失败删版本"处于同一物理事务。
- * 该结论是<b>构造层面的静态保证</b>，真实提交/回滚行为需 MySQL 环境实测（BLOCKED）。
+ * 真实提交/回滚行为由 {@code MaterialGenerationJdbcIntegrationTest} 覆盖。
  *
  * <p><b>无 Spring 类级注解</b>：Bean 由 {@code PersistenceConfiguration} 在
  * {@code app.persistence.mode=jdbc} 时显式声明（不加 {@code @Component} 是为了让

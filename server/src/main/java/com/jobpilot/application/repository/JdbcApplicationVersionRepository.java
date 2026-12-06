@@ -27,13 +27,11 @@ import com.jobpilot.common.exception.BusinessException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code application_versions}（V16）的 JDBC 适配器（E.7-D 实现，<b>尚未装配</b>）。
+ * {@code application_versions}（V16）的 JDBC 适配器（E.7-D 实现，
+ * 由 {@code JdbcApplicationMaterialRepository} 在 jdbc 模式组合装配）。
  *
- * <h2>为什么未装配</h2>
- * <p>V16 迁移尚未在任何环境执行，也没有可连的 MySQL——直接切换会让应用启动即失败。
- * 因此本类<b>不带任何 Spring 注解</b>（避免与内存实现形成同类型双 Bean 造成注入歧义），
- * 待"迁移已执行 + 联调验证通过"后再由配置类按属性显式启用。
- * 在此之前，运行期仍是内存 Store：<b>重启丢历史，审批仍是 persistence=in_memory</b>。
+ * <p>本类<b>不带 Spring 类级注解</b>，避免与内存实现形成同类型双 Bean；
+ * 由配置类按 {@code app.persistence.mode} 显式选择。
  *
  * <h2>与 DDL 的对应（V16）</h2>
  * <pre>
@@ -60,8 +58,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>每条 SQL 都带 {@code user_id}（除业务唯一键查询由调用方保证 applicationId 属于该用户）。</li>
  * </ul>
  *
- * <p><b>未验证项（BLOCKED）</b>：真实 SQL 执行、ENUM/JSON 往返、并发撞键重试、
- * 父行锁与当前读的真实阻塞行为、外键 RESTRICT 行为——均需 MySQL 环境，本阶段禁止连接。
+ * <p>真实 SQL、ENUM/JSON 往返、并发撞键重试、父行锁与当前读、外键 RESTRICT
+ * 由 JDBC 集成测试覆盖（需真实 MySQL，未配置时跳过）。
  */
 public class JdbcApplicationVersionRepository implements ApplicationVersionRepository {
 

@@ -20,13 +20,9 @@ import com.jobpilot.user.repository.UserProfileRepository;
  *   <li>用户 ID <b>只</b>来自 {@link CurrentUserProvider}，从不来自请求 DTO。</li>
  * </ul>
  *
- * <p><b>本阶段行为</b>：由于 {@link CurrentUserProvider} 的唯一实现恒抛，
- * 本服务的两个方法在运行期都会以 {@link IdentityUnavailableException} 失败。
- * 这是<b>预期</b>行为：在没有可信身份时返回数据，只能靠伪造。
- *
- * <p><b>异常与 HTTP 的映射</b>尚未落地（业务端点未定义，见阶段报告 BLOCKED-2）；
- * 接入端点时必须把 {@link IdentityUnavailableException} 映射为 401/503，
- * 不得映射为 200。
+ * <p><b>身份与错误映射</b>：userId 只来自 {@link CurrentUserProvider}（认证上下文）；
+ * 未认证时由全局异常处理器映射为 401（{@code IdentityUnavailableException}），
+ * 不会伪装为 200 或空档案。档案不存在映射为 404。
  */
 @Service
 public class UserProfileService {

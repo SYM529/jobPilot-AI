@@ -20,14 +20,10 @@ import com.jobpilot.approval.domain.ApprovalStatus;
 import com.jobpilot.application.domain.ApplicationVersionKind;
 
 /**
- * {@code approvals}（V18）的 JDBC 适配器（E.7-D 实现，<b>尚未装配</b>）。
+ * {@code approvals}（V18）的 JDBC 适配器（E.7-D 实现，{@code app.persistence.mode=jdbc} 时装配）。
  *
- * <p>未装配原因：V18 未执行、无数据库可连，且同一接口已有内存实现——加 Spring 注解
- * 会造成注入歧义。本类<b>无任何注解</b>；切换需在配置类中按属性显式选择，
- * 并先完成"迁移已执行 + 联调验证"。在切换前审批仍是
- * {@code persistence=in_memory} / {@code reliable=false}。
- *
- * <h2>并发控制（不用 JVM 锁）</h2>
+ * <p>本类<b>无 Spring 类级注解</b>；由 {@code PersistenceConfiguration} 按属性显式选择，
+ * 与内存实现互斥。<b>并发控制（不用 JVM 锁）</b>
  * <p>消费与作废都是<b>单条条件 UPDATE</b>：
  * <pre>
  *   消费：UPDATE approvals SET status='consumed', consumed_at=?
@@ -43,8 +39,8 @@ import com.jobpilot.application.domain.ApplicationVersionKind;
  * <h2>租户隔离</h2>
  * <p>每条 SQL 都带 {@code user_id}；不存在"只按 approvalId 操作"的入口。
  *
- * <p><b>未验证（BLOCKED）</b>：条件 UPDATE 的真实行为、ENUM 往返、
- * {@code approved_by} 外键校验——均需 MySQL 环境。
+ * <p>条件 UPDATE、ENUM 往返与 {@code approved_by} 外键由
+ * {@code ApprovalJdbcConcurrencyIntegrationTest} 覆盖（需真实 MySQL，未配置时跳过）。
  */
 public class JdbcApprovalRepository implements ApprovalRepository {
 

@@ -95,7 +95,7 @@ public class PersistenceConfiguration {
     /**
      * 申请进展审计（E.16）：{@code action_logs}、{@code entity_type='application'}，
      * 模式对齐审批审计（{@code entity_type='approval'}）。只追加；内存实现重启即丢失，
-     * JDBC 实现未验证（BLOCKED）。
+     * JDBC 实现由 {@code JdbcApplicationProgressAuditLog} 承载。
      */
     @Bean
     @ConditionalOnProperty(
@@ -148,7 +148,7 @@ public class PersistenceConfiguration {
         return new JdbcApprovalAuditRepository(jdbcTemplate, Clock.systemUTC());
     }
 
-    /** 申请进展审计的 JDBC 实现（E.16；entity_type='application'，未验证 BLOCKED）。 */
+    /** 申请进展审计的 JDBC 实现（E.16；entity_type='application'，写 action_logs）。 */
     @Bean
     @ConditionalOnProperty(
             prefix = "app.persistence", name = "mode",

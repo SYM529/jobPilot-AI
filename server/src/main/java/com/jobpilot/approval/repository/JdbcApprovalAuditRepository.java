@@ -15,10 +15,11 @@ import org.springframework.jdbc.support.KeyHolder;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 审批审计的 JDBC 适配器（写 {@code action_logs}，{@code entity_type='approval'}；E.7-D 实现，<b>尚未装配</b>）。
+ * 审批审计的 JDBC 适配器（写 {@code action_logs}，{@code entity_type='approval'}；
+ * E.7-D 实现，{@code app.persistence.mode=jdbc} 时装配）。
  *
- * <p>未装配原因：V12 未执行、无数据库可连，且同一端口已有内存实现——加 Spring 注解
- * 会造成注入歧义。本类<b>无任何注解</b>。
+ * <p>本类<b>无 Spring 类级注解</b>；由 {@code PersistenceConfiguration} 按属性显式选择，
+ * 与内存实现互斥。
  *
  * <h2>只追加</h2>
  * <p>只有 INSERT 与 SELECT，没有任何 UPDATE/DELETE——审计的价值在于"记录真实发生过什么"，
@@ -30,8 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <b>不写材料正文、简历内容、令牌或密钥</b>。{@code ip/user_agent} 留空：
  * 当前调用链没有可靠来源，编造比留空更糟。
  *
- * <p><b>未验证（BLOCKED）</b>：实际插入、JSON 列往返、{@code entity_id BIGINT}
- * 与 Java {@code long} 的映射——均需 MySQL 环境。
+ * <p>实际插入、JSON 列往返与 {@code entity_id BIGINT} 映射由
+ * {@code ApprovalJdbcConcurrencyIntegrationTest} 覆盖（需真实 MySQL，未配置时跳过）。
  */
 public class JdbcApprovalAuditRepository implements ApprovalAuditRepository {
 

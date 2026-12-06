@@ -6,11 +6,10 @@ import java.util.Objects;
 /**
  * 申请材料版本（对应 {@code application_versions} 表 / ddl-spec §3.13）。
  *
- * <p><b>持久化状态（如实声明）</b>：表结构已由 V16 建立（Q-17/Q-18 裁决后），
- * 但本阶段<b>尚未执行迁移、未连接数据库</b>——运行期仍由进程内存 Store 承载
- * （见 {@link com.jobpilot.application.repository.ApplicationVersionRepository}）。
- * 服务重启仍会丢失历史，前端按"历史不可用、可重新编辑"呈现。
- * 本 record 字段与 V16 列一一对应，落库后由 JDBC 适配器平移。
+ * <p><b>持久化状态（如实声明）</b>：表结构由 V16 建立，迁移已执行到 V21。
+ * 实现由 {@code app.persistence.mode} 决定：{@code memory} 时由进程内存 Store 承载
+ * （重启丢失历史）；{@code jdbc} 时由 JDBC 适配器落库，重启后保留。
+ * 本 record 字段与 V16 列一一对应。
  *
  * <p>语义（冻结设计原文）：
  * <ul>

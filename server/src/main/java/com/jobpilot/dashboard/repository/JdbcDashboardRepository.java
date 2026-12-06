@@ -19,8 +19,7 @@ import org.springframework.stereotype.Repository;
  *   <li>{@code applications} 按 {@code (user_id, status)} 过滤（V15 有 {@code idx_user_status}）。</li>
  * </ul>
  *
- * <p><b>未验证（BLOCKED）</b>：真实 SQL 执行与执行计划——本阶段禁止连接数据库。
- * 口径映射由 {@code DashboardServiceTest}（假仓储）覆盖，SQL 正确性只能等真实库验证。
+ * <p>真实 SQL 由工作台真实链路与标准测试库验证；SQL 正确性以运行结果为准。
  */
 @Repository
 public class JdbcDashboardRepository implements DashboardRepository {
