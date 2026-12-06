@@ -12,10 +12,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * <p>{@code mode} 严格二选一：
  * <ul>
  *   <li>{@code memory}（<b>默认</b>，未配置时即此值）：材料版本/引用/审批/审批审计
- *       全部走进程内存实现——<b>重启丢失、单实例</b>，审批仍是
+ *       全部走进程内存实现——<b>重启丢失、单实例</b>，审批标注
  *       {@code persistence=in_memory} / {@code reliable=false}；</li>
- *   <li>{@code jdbc}：走 {@code V16}–{@code V18} 对应的 JDBC 适配器
- *       （<b>需要已执行迁移的真实数据库</b>）。</li>
+ *   <li>{@code jdbc}：走 {@code V16}–{@code V21} 对应的 JDBC 适配器
+ *       （<b>需要已执行迁移的真实数据库</b>），审批标注
+ *       {@code persistence=database} / {@code reliable=true}。</li>
  * </ul>
  *
  * <p><b>非法值在绑定阶段抛异常（启动失败）</b>，与 {@code app.generation.generator}
@@ -23,8 +24,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 属于语义降级，必须显式失败。{@code jdbc} 模式缺少 {@code JdbcTemplate}/{@code DataSource}
  * 时同样启动失败（Bean 依赖缺失），不静默回退。
  *
- * <p><b>切换不等于可用</b>：即使 {@code mode=jdbc} 装配成功，在迁移执行与联调验证完成前，
- * 审批 API <b>仍</b>标注 {@code in_memory / reliable=false}（本阶段明令不修改这两个状态）。
+ * <p><b>切换语义</b>：{@code mode=jdbc} 时，材料版本/引用/审批/审批审计/ai_tasks
+ * 均落库；审批 API 的可靠性标注随之变为 {@code database / reliable=true}。
+ * 任何模式下都不得宣称"批准 = 已投递"。
  */
 @ConfigurationProperties(prefix = "app.persistence")
 public class PersistenceProperties {

@@ -2,6 +2,7 @@ package com.jobpilot.application.web;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -56,13 +57,18 @@ public class ApplicationController {
 
     private final CurrentUserProvider currentUserProvider;
 
+    /** 当前存储模式（如实下发给前端，避免 UI 在 JDBC 模式仍宣称"内存、重启丢失"）。 */
+    private final String persistenceMode;
+
     public ApplicationController(
             ApplicationService applicationService,
             com.jobpilot.application.service.MaterialGenerationService generationService,
-            CurrentUserProvider currentUserProvider) {
+            CurrentUserProvider currentUserProvider,
+            @Value("${app.persistence.mode:memory}") String persistenceMode) {
         this.applicationService = applicationService;
         this.generationService = generationService;
         this.currentUserProvider = currentUserProvider;
+        this.persistenceMode = persistenceMode;
     }
 
     /** 创建申请。 */
@@ -81,7 +87,7 @@ public class ApplicationController {
                         request.content(), request.notes()));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.ok(
                 ApplicationView.from(created.application(),
-                        List.of(created.firstVersion()), null),
+                        List.of(created.firstVersion()), null, persistenceMode),
                 RequestIdFilter.currentRequestId(httpRequest)));
     }
 
@@ -114,7 +120,7 @@ public class ApplicationController {
         ApplicationService.ApplicationDetail detail =
                 applicationService.detail(userId, applicationId);
         return ApiResponse.ok(
-                ApplicationView.from(detail),
+                ApplicationView.from(detail, persistenceMode),
                 RequestIdFilter.currentRequestId(httpRequest));
     }
 
@@ -327,11 +333,13 @@ public class ApplicationController {
             String appliedAt, String completionSource, String completionNote,
             String failureReason,
             List<VersionView> versions, Integer versionCount,
-            boolean versionHistoryLostLikely) {
+            boolean versionHistoryLostLikely,
+            /** 当前存储模式：memory / jdbc（前端据此如实展示持久化边界）。 */
+            String persistenceMode) {
 
         static ApplicationView from(
                 com.jobpilot.application.domain.Application application,
-                List<ApplicationVersion> versions, Integer versionCount) {
+                List<ApplicationVersion> versions, Integer versionCount, String persistenceMode) {
             return new ApplicationView(
                     application.id(), application.jobId(), application.resumeVersionId(),
                     application.status().dbValue(), application.source().dbValue(),
@@ -344,18 +352,26 @@ public class ApplicationController {
                     application.failureReason(),
                     versions.stream().map(VersionView::from).toList(),
                     versionCount == null ? versions.size() : versionCount,
-                    false);
+                    false,
+                    persistenceMode);
         }
 
-        static ApplicationView from(com.jobpilot.application.service.ApplicationService.ApplicationDetail detail) {
-            return from(detail.application(), detail.versions(), detail.versions().size())
-                    .withLostFlag(detail.versionHistoryLostLikely());
+        static ApplicationView from(
+                com.jobpilot.application.service.ApplicationService.ApplicationDetail detail,
+                String persistenceMode) {
+            ApplicationView base = from(detail.application(), detail.versions(),
+                    detail.versions().size(), persistenceMode);
+            // JDBC 模式下版本已落库，"重启丢失"启发式不适用（没有版本就是真的没有）。
+            boolean lost = !com.jobpilot.config.PersistenceProperties.MODE_JDBC
+                    .equals(persistenceMode) && detail.versionHistoryLostLikely();
+            return base.withLostFlag(lost);
         }
 
         private ApplicationView withLostFlag(boolean lost) {
             return new ApplicationView(id(), jobId(), resumeVersionId(), status(), source(),
                     notes(), createdAt(), updatedAt(), appliedAt(), completionSource(),
-                    completionNote(), failureReason(), versions(), versionCount(), lost);
+                    completionNote(), failureReason(), versions(), versionCount(), lost,
+                    persistenceMode());
         }
     }
 

@@ -4,7 +4,8 @@
  * 边界：
  * - 所有内容来自真实 API；创建/编辑只有真实响应才算成功，不做本地假装成功；
  * - 申请列表的公司/职位名称由前端用已加载的职位列表映射（applications 只存 jobId）；
- * - 材料版本历史保存在服务内存中（Q-17/Q-18 落库前），重启后历史不可用——如实提示；
+ * - 材料版本/引用的持久化边界以服务端 `persistenceMode` 为准：
+ *   `memory` 时重启丢失，`jdbc` 时已落库保留——前端不写死某一种模式；
  * - 本阶段无任何自动投递/外部动作端点。
  */
 
@@ -80,8 +81,10 @@ export interface ApplicationDetail {
   failureReason: string | null
   versions: ApplicationVersionView[]
   versionCount: number
-  /** true = 版本历史可能因服务重启/异常丢失（如实信号，前端必须明示）。 */
+  /** true = 版本历史可能因服务重启/异常丢失（服务端启发式；JDBC 模式恒为 false）。 */
   versionHistoryLostLikely: boolean
+  /** 当前存储模式：memory / jdbc（据此如实展示持久化边界）。 */
+  persistenceMode: string
 }
 
 export async function createApplication(payload: {
@@ -505,11 +508,11 @@ export interface TimelineEvent {
   /** system = 系统记录；user_reported = 用户自述（不混同）。 */
   source: string
   approvalId: number | null
-  /** true = 事件由申请当前真实记录派生（进展审计为内存承载、重启丢失时的补充展示）。 */
+  /** true = 事件由申请当前真实记录派生（进展审计不可用时的补充展示）。 */
   derived: boolean
 }
 
-/** 报告前后的申请状态快照（弥补报告历史在内存审计中重启丢失的场景）。 */
+/** 报告前后的申请状态快照（弥补进展审计不可用时的展示）。 */
 export interface ApplicationStateView {
   id: number
   status: string

@@ -53,7 +53,8 @@ import VerificationPanel from '../components/VerificationPanel.vue'
  * E15-4：当前版本只认服务端 current-versions 指针，前端不按最大 versionNo 推断。
  * E15-6：版本引用追溯合并事实原文/验证状态/来源类型/证据定位，历史版本读自己的快照；
  *        定位上下文按需调用 E.13 证据定位接口，失败展示服务端真实原因。
- * 诚实边界：版本历史保存在服务内存中（Q-17/Q-18 落库前），重启后历史不可用——如实提示。
+ * 诚实边界：材料版本/引用的持久性以服务端 `persistenceMode` 为准
+ * （memory 重启丢失；jdbc 已落库保留），不在页面写死某一种模式。
  * 审批边界：本页只提供"批准当前版本"入口（旧版本只读）；批准不等于投递，本系统无投递能力。
  */
 const auth = useAuthStore()
@@ -65,6 +66,9 @@ const pageState = ref<PageState>('loading')
 const pageError = ref<string | null>(null)
 
 const detail = ref<ApplicationDetail | null>(null)
+
+/** 服务端当前存储模式：jdbc 时版本/引用/审批已落库，内存警示不再适用。 */
+const persistentStorage = computed(() => detail.value?.persistenceMode === 'jdbc')
 const versions = ref<ApplicationVersionView[]>([])
 const refs = ref<GenerationRefView[]>([])
 const refsLoading = ref(false)
@@ -590,9 +594,12 @@ async function saveEdit(): Promise<void> {
           description="材料准备状态（版本与生成器）≠ 材料审批状态（人工批准记录）≠ 申请进度状态（applications.status）≠ 投递记录（用户自述的 applied_at 与完成来源）。材料已批准不等于申请已提交；「已投递（自述）」未经平台验证；报告完成也不等于平台验证结果。" />
         <el-alert v-if="detail.versionHistoryLostLikely" class="mt8" type="warning" :closable="false" show-icon
           title="版本历史可能已丢失"
-          description="该申请创建于本次服务运行期内，但当前没有任何版本记录——历史大概率因服务重启或异常丢失（版本历史保存在内存中，Q-17/Q-18 落库前无法持久化）。你可以重新编辑材料生成新版本；事实引用快照同样未持久化。" />
+          description="该申请当前没有任何版本记录——历史可能因服务重启、存储模式或异常不可用。你可以重新编辑材料生成新版本；事实引用快照同样以服务端当前数据为准。" />
+        <el-alert v-else-if="persistentStorage" class="mt8" type="info" :closable="false" show-icon
+          title="材料版本与事实引用已持久化到数据库（JDBC 模式），服务重启后仍保留。"
+          description="审批记录与审计同样落库；批准仍不等于已投递。" />
         <el-alert v-else class="mt8" type="info" :closable="false" show-icon
-          title="申请材料版本历史保存在服务内存中（Q-17/Q-18 冻结缺口，未建表），服务重启后历史不可用；申请记录本身已持久化。"
+          title="当前为内存存储模式：材料版本历史会随服务重启丢失；申请记录本身已持久化。"
           description="你随时可以重新编辑材料生成新版本；历史版本在本次服务运行期间只读保留。" />
       </el-card>
 
@@ -706,13 +713,16 @@ async function saveEdit(): Promise<void> {
         :versions="versions"
         :kind="editKind"
         :current-version-id="currentVersion?.id ?? null"
+        :persistence-mode="detail.persistenceMode"
         @changed="loadApprovals"
       />
 
       <el-card shadow="never" class="page-card">
         <template #header>事实引用记录（版本保存时定格；历史不可变）</template>
-        <el-alert type="info" :closable="false" show-icon class="mb8"
-          title="引用快照与版本历史同样保存在服务内存中，服务重启后不可用（Q-17/Q-18 落库前）。" />
+        <el-alert v-if="persistentStorage" type="info" :closable="false" show-icon class="mb8"
+          title="引用快照已持久化到数据库（JDBC 模式），服务重启后仍保留。" />
+        <el-alert v-else type="info" :closable="false" show-icon class="mb8"
+          title="当前为内存存储模式：引用快照与版本历史会随服务重启丢失。" />
         <div v-loading="refsLoading">
           <el-empty v-if="refs.length === 0 && currentVersion"
             description="本版本尚无已追溯引用。手动编辑的材料无法自动识别实际使用的 Claim——只有经生成流程（E.6-B）产出的材料会记录引用，且不会伪造。" />
@@ -806,7 +816,7 @@ async function saveEdit(): Promise<void> {
           <p class="hint mt8">
             时间线只展示真实发生的记录：系统记录（创建 / 材料版本 / 审批审计）与用户自述
             （user_reported）分开展示；不会把审批事件解释成招聘平台事件，也不会把不存在的事件补成历史。
-            「由当前记录派生」表示进展审计不可用（内存承载、重启丢失），事件由申请当前真实记录生成。
+            「由当前记录派生」表示进展审计不可用{{ persistentStorage ? '' : '（内存承载、重启丢失）' }}，事件由申请当前真实记录生成。
           </p>
         </div>
       </el-card>

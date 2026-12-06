@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,9 +33,10 @@ import com.jobpilot.user.service.CurrentUserProvider;
  *   <li><b>无执行入口</b>：本控制器不投递、不发送、不改 application 生命周期；
  *       {@code consume} 仅供后续执行流程调用（当前无调用方），并明确标注
  *       "批准 ≠ 已投递"；</li>
- *   <li><b>可靠性标注</b>：所有响应携带 {@code persistence=in_memory} /
- *       {@code reliable=false}——{@code approvals} 表未建（Q-17/Q-18 阻断），
- *       重启丢失，前端与调用方必须如实呈现。</li>
+ *   <li><b>可靠性标注</b>：随 {@code app.persistence.mode} 如实变化——
+ *       内存模式为 {@code persistence=in_memory / reliable=false}，
+ *       JDBC 模式为 {@code persistence=database / reliable=true}；
+ *       任何模式下都明确"批准 ≠ 已投递"。</li>
  * </ul>
  */
 @RestController
@@ -44,10 +46,15 @@ public class ApprovalController {
 
     private final CurrentUserProvider currentUserProvider;
 
+    private final ApprovalReliability reliability;
+
     public ApprovalController(
-            ApprovalService approvalService, CurrentUserProvider currentUserProvider) {
+            ApprovalService approvalService,
+            CurrentUserProvider currentUserProvider,
+            @Value("${app.persistence.mode:memory}") String persistenceMode) {
         this.approvalService = approvalService;
         this.currentUserProvider = currentUserProvider;
+        this.reliability = ApprovalReliability.forMode(persistenceMode);
     }
 
     /** 用户主动批准某材料版本。 */
@@ -60,7 +67,7 @@ public class ApprovalController {
         Approval approval = approvalService.approve(
                 userId, applicationId,
                 new ApprovalService.ApproveCommand(request.versionId(), request.expiresAt()));
-        return ApiResponse.ok(ApprovalView.from(approval),
+        return ApiResponse.ok(ApprovalView.from(approval, reliability),
                 RequestIdFilter.currentRequestId(httpRequest));
     }
 
@@ -71,7 +78,7 @@ public class ApprovalController {
             HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
         List<ApprovalView> items = approvalService.listForApplication(userId, applicationId)
-                .stream().map(ApprovalView::from).toList();
+                .stream().map(item -> ApprovalView.from(item, reliability)).toList();
         return ApiResponse.ok(items, RequestIdFilter.currentRequestId(httpRequest));
     }
 
@@ -80,7 +87,8 @@ public class ApprovalController {
     public ApiResponse<ApprovalView> detail(
             @PathVariable("approvalId") long approvalId, HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        return ApiResponse.ok(ApprovalView.from(approvalService.detail(userId, approvalId)),
+        return ApiResponse.ok(
+                ApprovalView.from(approvalService.detail(userId, approvalId), reliability),
                 RequestIdFilter.currentRequestId(httpRequest));
     }
 
@@ -99,7 +107,8 @@ public class ApprovalController {
     public ApiResponse<ApprovalView> voidApproval(
             @PathVariable("approvalId") long approvalId, HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        return ApiResponse.ok(ApprovalView.from(approvalService.voidApproval(userId, approvalId)),
+        return ApiResponse.ok(
+                ApprovalView.from(approvalService.voidApproval(userId, approvalId), reliability),
                 RequestIdFilter.currentRequestId(httpRequest));
     }
 
@@ -116,7 +125,7 @@ public class ApprovalController {
         long userId = currentUserProvider.requireCurrentUserId();
         Approval approval = approvalService.consume(userId, approvalId,
                 new ApprovalService.ConsumeCommand(request.versionId(), request.contentHash()));
-        return ApiResponse.ok(ApprovalView.from(approval),
+        return ApiResponse.ok(ApprovalView.from(approval, reliability),
                 RequestIdFilter.currentRequestId(httpRequest));
     }
 
@@ -138,7 +147,7 @@ public class ApprovalController {
             String contentHash) {
     }
 
-    /** 审批视图（含可靠性标注：非持久化、不可作为真实投递依据）。 */
+    /** 审批视图（可靠性标注随存储模式变化；任何模式都明确批准 ≠ 已投递）。 */
     public record ApprovalView(
             long id,
             long applicationId,
@@ -155,7 +164,7 @@ public class ApprovalController {
             boolean reliable,
             String notice) {
 
-        static ApprovalView from(Approval approval) {
+        static ApprovalView from(Approval approval, ApprovalReliability reliability) {
             return new ApprovalView(
                     approval.id(), approval.applicationId(), approval.applicationVersionId(),
                     approval.contentType().dbValue(), approval.versionNo(), approval.contentHash(),
@@ -164,11 +173,9 @@ public class ApprovalController {
                     approval.consumedAt() == null ? null : approval.consumedAt().toString(),
                     approval.expiresAt() == null ? null : approval.expiresAt().toString(),
                     approval.createdAt().toString(),
-                    "in_memory",
-                    false,
-                    "审批记录当前保存在服务内存中（approvals 表未建），服务重启后丢失；"
-                            + "本审批仅用于流程验证，不能作为真实投递的可靠依据。"
-                            + "批准不等于已投递。");
+                    reliability.persistence(),
+                    reliability.reliable(),
+                    reliability.notice());
         }
     }
 

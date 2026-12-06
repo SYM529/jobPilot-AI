@@ -42,9 +42,10 @@ import com.jobpilot.common.exception.BusinessException;
  * 避免并存多条"有效批准"造成执行歧义。
  *
  * <h2>持久化状态（如实声明）</h2>
- * {@code approvals} 表未建（FK 依赖未落库的 {@code application_versions}，
- * Q-17/Q-18 阻断）→ 审批记录与审计均为<b>内存承载</b>：重启丢失、单实例。
- * 本服务不宣称可靠审批；API 响应标注 {@code persistence=in_memory}/{@code reliable=false}。
+ * 由 {@code app.persistence.mode} 决定：{@code memory} 时审批与审计为内存承载
+ * （重启丢失、单实例，{@code persistence=in_memory/reliable=false}）；
+ * {@code jdbc} 时写入 {@code approvals}/{@code action_logs}（重启保留，
+ * {@code persistence=database/reliable=true}）。任何模式下批准都≠已投递。
  */
 public class ApprovalService {
 

@@ -63,6 +63,9 @@ services:
       DB_USER: ${MYSQL_USER}
       DB_PASSWORD: ${MYSQL_PASSWORD}
       TZ: UTC
+      # 持久化模式：材料版本/引用/审批/审批审计/ai_tasks 走 JDBC（需 V16–V21 已迁移）。
+      # 显式设置，避免运行容器悄悄回退到内存模式导致重启丢历史。
+      APP_PERSISTENCE_MODE: ${APP_PERSISTENCE_MODE:-jdbc}
       # 内部 AI 服务寻址与 HMAC（容器内必须用服务名 ai，不能用 localhost；
       # 密钥缺失时事实抽取如实降级为 not_configured，不伪造成功）
       APP_AI_BASE_URL: ${APP_AI_BASE_URL:-http://ai:8000}

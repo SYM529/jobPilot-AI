@@ -35,7 +35,9 @@ spring:
 # ------------------------------------------------------------
 app:
   persistence:
-    mode: memory
+    # 运行期可通过 APP_PERSISTENCE_MODE 覆盖；默认 memory 保持测试与本地最小启动不变。
+    # 容器部署在 docker-compose 中显式切到 jdbc（材料版本/引用/审批/ai_tasks 落库）。
+    mode: ${APP_PERSISTENCE_MODE:memory}
   # 材料核验语义审查：structural（默认，不调外部模型）| llm（内部 T6，HMAC）
   # 切到 llm 时必须有 app.ai.base-url 与 app.ai.internal-secret，否则启动失败
   verification:

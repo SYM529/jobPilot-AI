@@ -3,8 +3,9 @@
  *
  * 边界（与后端 E.6-C 契约一致）：
  * - 所有数据来自真实 API，无模拟数据、无乐观更新；
- * - 审批记录当前保存在服务内存（`persistence=in_memory`、`reliable=false`），
- *   页面对此必须如实提示，不得展示为持久化审批或已完成投递；
+ * - 审批记录的持久化状态以服务端返回为准：`memory` 模式为
+ *   `persistence=in_memory / reliable=false`，`jdbc` 模式为 `database / true`；
+ *   页面必须按返回值如实提示，不得展示为已完成投递；
  * - **不提供消费（consume）入口**：当前系统没有投递/发送能力，
  *   "消费审批"在本阶段没有真实执行动作，前端不得暴露该按钮（E.6-D 严格禁止项）。
  */
@@ -30,9 +31,9 @@ export interface ApprovalView {
   consumedAt: string | null
   expiresAt: string | null
   createdAt: string
-  /** 固定为 in_memory（审批表未建）——不得当作持久化。 */
+  /** 持久化承载：in_memory（内存模式）/ database（JDBC 模式）。 */
   persistence: string
-  /** 固定为 false——不能作为真实投递的可靠授权依据。 */
+  /** 对应模式下审批记录是否已持久化（memory=false / jdbc=true）。 */
   reliable: boolean
   notice: string
 }

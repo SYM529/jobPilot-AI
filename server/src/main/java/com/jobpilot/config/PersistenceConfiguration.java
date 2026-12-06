@@ -54,8 +54,8 @@ import com.jobpilot.application.service.ApplicationMaterialStore;
  *
  * <h2>不在本类做的事</h2>
  * <ul>
- *   <li>不决定 {@code persistence=in_memory / reliable=false} 的取值——那是审批 API 的
- *       可靠性声明，只有真实数据库验证通过后才允许改（本阶段明确禁止修改）；</li>
+ *   <li>不直接决定审批 API 的 {@code persistence/reliable} 字面量——由
+ *       {@code ApprovalReliability} 按同一模式推导，避免两处口径漂移；</li>
  *   <li>不装配 {@code ClaimAuditLog}：该端口自 E.4-D 起就是 JDBC 实现（写
  *       {@code action_logs}），属既有设计，本阶段未改变其行为（见报告"已知边界"）。</li>
  * </ul>

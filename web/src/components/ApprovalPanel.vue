@@ -22,8 +22,9 @@ import { kindLabels, type ApplicationVersionView } from '../api/applications'
  * 硬性边界：
  * - **无"消费审批"入口**：系统没有投递能力，消费没有真实动作，不得暴露；
  * - **无乐观更新**：只有服务器返回的记录才写入界面；失败保留原状态并给出错误；
- * - **可靠性如实标注**：`persistence=in_memory` / `reliable=false` 时醒目提示
- *   （内存 / 重启可能丢失 / 不能作为真实投递的可靠授权 / 批准 ≠ 已投递）；
+ * - **可靠性如实标注**：以服务端 `persistence/reliable` 为准——
+ *   内存模式（in_memory/false）醒目提示重启丢失；JDBC 模式（database/true）提示已落库；
+ *   两种模式都明确"批准 ≠ 已投递"；
  * - 版本更新后旧审批不得授权新版本：以当前版本号与审批绑定版本号比较，
  *   在行内与顶部提示"已被 vN 取代"。
  */
@@ -37,6 +38,8 @@ const props = defineProps<{
    * 为 null 表示该材料类型暂无当前版本（或指针尚未加载），此时禁止批准。
    */
   currentVersionId: number | null
+  /** 服务端存储模式（memory / jdbc）：列表为空时用于判断是否展示内存警示。 */
+  persistenceMode: string
 }>()
 
 /**
@@ -94,13 +97,15 @@ const supersededActive = computed(() =>
   )
 )
 
-/** 可靠性标识：取服务端返回值；列表为空时按已知契约（内存承载）提示。 */
+/**
+ * 可靠性标识：有记录时以服务端返回为准；列表为空时按服务端存储模式判断。
+ */
 const persistenceInMemory = computed(() => {
-  if (approvals.value.length === 0) return true
+  if (approvals.value.length === 0) return props.persistenceMode !== 'jdbc'
   return approvals.value.some((item) => item.persistence === 'in_memory')
 })
 const unreliable = computed(() => {
-  if (approvals.value.length === 0) return true
+  if (approvals.value.length === 0) return props.persistenceMode !== 'jdbc'
   return approvals.value.some((item) => item.reliable === false)
 })
 
@@ -129,7 +134,10 @@ async function approveCurrent(): Promise<void> {
     const created = await approveVersion(props.applicationId, currentVersion.value.id)
     actionNotice.value = {
       type: 'success',
-      text: `已批准 v${created.versionNo}（${kindLabels[created.contentType] ?? created.contentType}）。注意：批准不等于已投递，且记录保存在服务内存中。`
+      text: `已批准 v${created.versionNo}（${kindLabels[created.contentType] ?? created.contentType}）。`
+        + (created.persistence === 'in_memory'
+          ? '注意：批准不等于已投递，且记录保存在服务内存中。'
+          : '审批记录已持久化到数据库；批准不等于已投递。')
     }
     await load()
     emit('changed')
@@ -210,17 +218,17 @@ function hashPrefix(hash: string | null): string {
       </div>
     </template>
 
-    <!-- 可靠性提示（服务端 persistence=in_memory / reliable=false 时醒目但不过度夸张） -->
+    <!-- 可靠性提示（服务端 persistence=in_memory / reliable=false 时展示） -->
     <el-alert
       v-if="persistenceInMemory || unreliable"
       type="warning"
       :closable="false"
       show-icon
-      title="当前审批仅保存在服务进程内存中，不能作为真实投递的可靠授权"
+      title="当前审批未持久化：只保存在服务进程内存中"
     >
       <ul class="risk-list">
-        <li>审批记录与审计日志均未落库：<b>服务重启后可能全部丢失</b>（approvals 表未建，Q-17/Q-18 阻断）。</li>
-        <li>当前批准<b>不能作为真实投递的可靠授权依据</b>，本系统也尚不具备投递能力。</li>
+        <li>审批记录与审计日志均未落库：<b>服务重启后可能全部丢失</b>（当前为内存存储模式）。</li>
+        <li>当前批准<b>不能作为真实投递的可靠授权依据</b>，本系统也不具备投递能力。</li>
         <li><b>批准不等于已投递</b>：批准只记录"你同意这份材料"，不会发送到任何平台。</li>
       </ul>
     </el-alert>
