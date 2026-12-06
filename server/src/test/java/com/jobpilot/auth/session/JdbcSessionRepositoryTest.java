@@ -75,12 +75,23 @@ class JdbcSessionRepositoryTest {
                 "$argon2id$v=19$m=19456,t=2,p=1$itsession$hash").id();
     }
 
+    /**
+     * V20 起 user_sessions.family_id 有外键指向 refresh_families：
+     * 真实链路（E.22-A-R3e）先 {@code insertFamily} 再 {@code insertInitialSession}，
+     * 测试必须遵循同一顺序，否则会撞 fk_session_family。
+     */
+    private String newFamily(long userId) {
+        String family = UUID.randomUUID().toString();
+        sessions.insertFamily(userId, family, null);
+        return family;
+    }
+
     @Test
     @DisplayName("insertInitialSession → lockByTokenHash 往返：只存哈希、version=0")
     void insertInitial_and_lock_roundtrip() {
         long userId = newUser();
         String token = RefreshTokens.generate();
-        String family = UUID.randomUUID().toString();
+        String family = newFamily(userId);
 
         long sessionId = sessions.insertInitialSession(userId, family, RefreshTokens.sha256Hex(token));
         assertThat(sessionId).isPositive();
@@ -103,7 +114,7 @@ class JdbcSessionRepositoryTest {
     void consume_isAtomic_secondUseReturnsZero() {
         long userId = newUser();
         String hash = RefreshTokens.sha256Hex(RefreshTokens.generate());
-        sessions.insertInitialSession(userId, UUID.randomUUID().toString(), hash);
+        sessions.insertInitialSession(userId, newFamily(userId), hash);
 
         assertThat(sessions.consumeByTokenHash(hash)).isEqualTo(1);
         // 重放同一哈希：revoked_at 已非 NULL，四条件 WHERE 不再命中——这就是重放防护的库级基础
@@ -115,10 +126,10 @@ class JdbcSessionRepositoryTest {
     void duplicateHash_rejectedByUniqueKey() {
         long userId = newUser();
         String hash = RefreshTokens.sha256Hex(RefreshTokens.generate());
-        sessions.insertInitialSession(userId, UUID.randomUUID().toString(), hash);
+        sessions.insertInitialSession(userId, newFamily(userId), hash);
 
         assertThatThrownBy(() ->
-                sessions.insertInitialSession(userId, UUID.randomUUID().toString(), hash))
+                sessions.insertInitialSession(userId, newFamily(userId), hash))
                 .isInstanceOf(DuplicateKeyException.class);
     }
 
@@ -126,7 +137,7 @@ class JdbcSessionRepositoryTest {
     @DisplayName("轮换插入：version+1、rotated_from 指向旧行、expires ≤ family 上限")
     void insertRotation_linksToPreviousRow() {
         long userId = newUser();
-        String family = UUID.randomUUID().toString();
+        String family = newFamily(userId);
         String firstHash = RefreshTokens.sha256Hex(RefreshTokens.generate());
         long firstId = sessions.insertInitialSession(userId, family, firstHash);
         sessions.consumeByTokenHash(firstHash);
@@ -149,7 +160,7 @@ class JdbcSessionRepositoryTest {
     @DisplayName("refresh_token_hash 逐行映射：同 family 两代各返回自己的哈希，且撤销状态正确（E.7-F-D）")
     void refreshTokenHash_mapsPerRow() {
         long userId = newUser();
-        String family = UUID.randomUUID().toString();
+        String family = newFamily(userId);
         String firstHash = RefreshTokens.sha256Hex(RefreshTokens.generate());
         long firstId = sessions.insertInitialSession(userId, family, firstHash);
         sessions.consumeByTokenHash(firstHash);
@@ -177,8 +188,8 @@ class JdbcSessionRepositoryTest {
         long userB = newUser();
         String hashA = RefreshTokens.sha256Hex(RefreshTokens.generate());
         String hashB = RefreshTokens.sha256Hex(RefreshTokens.generate());
-        sessions.insertInitialSession(userA, UUID.randomUUID().toString(), hashA);
-        sessions.insertInitialSession(userB, UUID.randomUUID().toString(), hashB);
+        sessions.insertInitialSession(userA, newFamily(userA), hashA);
+        sessions.insertInitialSession(userB, newFamily(userB), hashB);
 
         int revoked = sessions.revokeAllForUser(userA, "logout");
 
