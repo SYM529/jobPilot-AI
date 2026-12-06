@@ -1,6 +1,9 @@
 package com.jobpilot.resume.repository;
 
 import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -65,13 +68,38 @@ public class JdbcResumeStatsRepository implements ResumeStatsRepository {
             long resumeId = ((Number) row.get("resume_id")).longValue();
             int count = ((Number) row.get("version_count")).intValue();
             Number latest = (Number) row.get("latest_version_no");
-            Timestamp lastAt = (Timestamp) row.get("last_version_at");
+            Instant lastAt = toInstant(row.get("last_version_at"));
             stats.put(resumeId, new VersionStats(
                     count,
                     latest == null ? null : latest.intValue(),
-                    lastAt == null ? null : lastAt.toInstant()));
+                    lastAt));
         }
         return stats;
+    }
+
+    /**
+     * 兼容不同 JDBC 驱动的 DATETIME 返回类型。
+     *
+     * <p>MySQL Connector/J 在 {@code queryForList} 下可能返回
+     * {@link LocalDateTime}（无时区）或 {@link Timestamp}；直接强转会
+     * {@code ClassCastException}。数据库会话时区固定 UTC（ADR-003），因此
+     * {@code LocalDateTime} 按 UTC 解释。
+     */
+    private static Instant toInstant(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toInstant();
+        }
+        if (value instanceof LocalDateTime localDateTime) {
+            return localDateTime.toInstant(ZoneOffset.UTC);
+        }
+        if (value instanceof Instant instant) {
+            return instant;
+        }
+        throw new IllegalStateException("无法识别的 DATETIME 返回类型："
+                + value.getClass().getName());
     }
 
     @Override
