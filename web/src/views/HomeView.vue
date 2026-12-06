@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { ApiError } from '../api/errors'
-import { fetchHealth } from '../api/health'
+import { fetchHealth, fetchReadiness, type ReadinessPayload } from '../api/health'
 import type { HealthPayload } from '../api/types'
 import { useAppStore } from '../stores/app'
 import { listResumes } from '../api/resumes'
@@ -34,6 +34,9 @@ const loading = ref(false)
 const sessionChecking = ref(false)
 const health = ref<HealthPayload | null>(null)
 const errorText = ref<string | null>(null)
+/** 就绪状态（数据库 + AI 真实探活）；null 表示加载中或检查失败。 */
+const readiness = ref<ReadinessPayload | null>(null)
+const readinessError = ref<string | null>(null)
 
 /**
  * 各数据块的失败原因（不静默吞掉）。
@@ -182,6 +185,16 @@ async function loadWorkspace(): Promise<void> {
       })
       .catch(() => {
         health.value = null
+      }),
+    fetchReadiness()
+      .then((envelope) => {
+        readiness.value = envelope.data
+        readinessError.value = null
+        appStore.recordRequestId(envelope.requestId)
+      })
+      .catch((error) => {
+        readiness.value = null
+        readinessError.value = describeError(error)
       }),
     // E.11：工作台计数（独立失败，不影响其它卡片）
     getDashboardSummary()
@@ -447,6 +460,20 @@ onMounted(async () => {
           <el-descriptions-item label="服务名">{{ health.service }}</el-descriptions-item>
           <el-descriptions-item label="服务端时间（UTC）">{{ health.time }}</el-descriptions-item>
         </el-descriptions>
+        <el-descriptions v-if="readiness" :column="1" border size="small" class="mt8">
+          <el-descriptions-item label="就绪状态">{{ readiness.status }}</el-descriptions-item>
+          <el-descriptions-item label="检查时间（UTC）">{{ readiness.checkedAt }}</el-descriptions-item>
+          <el-descriptions-item v-for="check in readiness.checks" :key="check.name"
+            :label="check.name">
+            <el-tag :type="check.status === 'UP' ? 'success' : 'danger'" size="small">
+              {{ check.status }}
+            </el-tag>
+            <span v-if="check.detail"> — {{ check.detail }}</span>
+          </el-descriptions-item>
+        </el-descriptions>
+        <el-alert v-if="readinessError" class="mt8" type="warning" :closable="false" show-icon
+          title="就绪检查未通过"
+          :description="readinessError" />
         <el-alert
           v-else-if="errorText"
           type="error"

@@ -8,10 +8,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -32,6 +37,9 @@ class HealthControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    @MockitoBean
+    private ReadinessChecker readinessChecker;
 
     @Test
     @DisplayName("GET /api/v1/health：返回统一成功结构，code=0 且 data.status=UP")
@@ -105,12 +113,41 @@ class HealthControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/v1/ready：不虚报 READY，明确返回 501 与 NOT_IMPLEMENTED")
-    void ready_isExplicitlyNotImplemented() throws Exception {
+    @DisplayName("GET /api/v1/ready：依赖全部 UP 时返回 200 READY 与逐项检查")
+    void ready_returnsReadyWhenDependenciesUp() throws Exception {
+        when(readinessChecker.check()).thenReturn(new ReadinessChecker.ReadinessReport(
+                true,
+                "2026-12-06T10:00:00Z",
+                List.of(
+                        new ReadinessChecker.DependencyCheck("database", "UP", null),
+                        new ReadinessChecker.DependencyCheck("ai", "UP", null))));
+
         mockMvc.perform(get("/api/v1/ready"))
-                .andExpect(status().isNotImplemented())
-                .andExpect(jsonPath("$.code").value(50101))
-                .andExpect(jsonPath("$.message").value(matchesPattern(".*尚未实现.*")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.status").value("READY"))
+                .andExpect(jsonPath("$.data.checkedAt").value("2026-12-06T10:00:00Z"))
+                .andExpect(jsonPath("$.data.checks[0].name").value("database"))
+                .andExpect(jsonPath("$.data.checks[0].status").value("UP"))
+                .andExpect(jsonPath("$.data.checks[1].name").value("ai"))
+                .andExpect(jsonPath("$.data.checks[1].status").value("UP"))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/ready：依赖不可用时 503 50301，不返回虚假 READY")
+    void ready_returns503WhenDependencyDown() throws Exception {
+        when(readinessChecker.check()).thenReturn(new ReadinessChecker.ReadinessReport(
+                false,
+                "2026-12-06T10:00:00Z",
+                List.of(
+                        new ReadinessChecker.DependencyCheck("database", "UP", null),
+                        new ReadinessChecker.DependencyCheck("ai", "DOWN", "AI 服务不可达"))));
+
+        mockMvc.perform(get("/api/v1/ready"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value(50301))
+                .andExpect(jsonPath("$.message").value(matchesPattern(".*未就绪.*ai.*")))
                 .andExpect(jsonPath("$.data").doesNotExist())
                 .andExpect(jsonPath("$.requestId").isNotEmpty());
     }

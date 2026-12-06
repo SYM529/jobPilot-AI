@@ -1,6 +1,7 @@
 package com.jobpilot.health;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,22 +16,26 @@ import com.jobpilot.common.web.RequestIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * 后端健康检查（E.2-A1）。
+ * 后端健康检查（E.2-A1；E.24 补齐真实就绪检查）。
  *
  * <p><b>边界</b>：
  * <ul>
- *   <li>不连接数据库、不调用 AI 服务、不依赖 Docker；</li>
- *   <li>只反映当前进程能否处理请求（liveness），<b>不</b>代表依赖可用；</li>
+ *   <li>{@code /health} 只反映当前进程能否处理请求（liveness），<b>不</b>代表依赖可用；</li>
+ *   <li>{@code /ready} 真实检查数据库 {@code SELECT 1} 与 AI 服务
+ *       {@code /api/v1/health}；任一不可用返回 503，<b>不返回虚假 READY</b>；</li>
  *   <li>与 Actuator 的关系：{@code /actuator/health} 仍由 Spring Boot 管理，
  *       其可能包含数据源等指标；本接口与之**互不替代**，也不修改其配置。</li>
  * </ul>
- *
- * <p><b>关于 {@code /ready}</b>：本阶段没有可如实判定的依赖就绪条件，
- * 因此明确返回 {@code 501 NOT_IMPLEMENTED}，而**不是**返回虚假的 {@code READY}。
  */
 @RestController
 @RequestMapping(ApiConstants.API_V1)
 public class HealthController {
+
+    private final ReadinessChecker readinessChecker;
+
+    public HealthController(ReadinessChecker readinessChecker) {
+        this.readinessChecker = readinessChecker;
+    }
 
     /**
      * 存活检查。
@@ -46,18 +51,36 @@ public class HealthController {
     }
 
     /**
-     * 就绪检查占位。
+     * 就绪检查：数据库与 AI 服务均可用才返回 200 READY。
      *
-     * <p>当前无法在不虚报的前提下判定依赖就绪，故显式拒绝（501）。
-     * 待数据库与 AI 服务的就绪探针落地后，再改为真实判定。
+     * <p>未就绪返回 503 + 50301，message 只列出失败依赖名，具体原因留在服务端日志。
      */
     @GetMapping("/ready")
-    public ResponseEntity<ApiResponse<Void>> ready(HttpServletRequest request) {
+    public ResponseEntity<ApiResponse<?>> ready(HttpServletRequest request) {
         String requestId = RequestIdFilter.currentRequestId(request);
-        return ResponseEntity.status(ApiErrorCode.NOT_IMPLEMENTED.httpStatus())
+        ReadinessChecker.ReadinessReport report = readinessChecker.check();
+        if (report.ready()) {
+            return ResponseEntity.<ApiResponse<?>>ok(ApiResponse.ok(
+                    ReadinessView.from(report), requestId));
+        }
+        String failed = report.checks().stream()
+                .filter(item -> !ReadinessChecker.STATUS_UP.equals(item.status()))
+                .map(ReadinessChecker.DependencyCheck::name)
+                .reduce((left, right) -> left + ", " + right)
+                .orElse("unknown");
+        return ResponseEntity.status(ApiErrorCode.DEPENDENCY_UNAVAILABLE.httpStatus())
                 .body(ApiResponse.error(
-                        ApiErrorCode.NOT_IMPLEMENTED,
-                        "就绪检查尚未实现：本阶段不判定数据库或 AI 服务状态",
+                        ApiErrorCode.DEPENDENCY_UNAVAILABLE,
+                        "服务未就绪：依赖不可用（" + failed + "）",
                         requestId));
+    }
+
+    /** 就绪响应体。 */
+    public record ReadinessView(
+            String status, String checkedAt, List<ReadinessChecker.DependencyCheck> checks) {
+
+        static ReadinessView from(ReadinessChecker.ReadinessReport report) {
+            return new ReadinessView("READY", report.checkedAt(), report.checks());
+        }
     }
 }
