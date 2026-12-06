@@ -1,6 +1,7 @@
 package com.jobpilot.auth.web;
 
 import java.time.Clock;
+import java.util.Base64;
 
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -15,6 +16,7 @@ import com.jobpilot.auth.login.AuthService;
 import com.jobpilot.auth.password.Argon2PasswordHasher;
 import com.jobpilot.auth.password.PasswordHasher;
 import com.jobpilot.auth.session.InMemorySessionRepository;
+import com.jobpilot.auth.session.RefreshTokenCipher;
 import com.jobpilot.auth.session.SessionRepository;
 import com.jobpilot.auth.session.SessionService;
 import com.jobpilot.auth.token.JwtCodec;
@@ -104,9 +106,21 @@ public class AuthEndpointTestConfig {
                 Clock.systemUTC());
     }
 
+    /**
+     * E.22-A-R3e：端点测试启用 rotation 幂等能力（固定测试密钥，仅测试进程内存）。
+     */
     @Bean
-    public SessionService sessionService(SessionRepository sessionRepository, UserRepository userRepository) {
-        return new SessionService(sessionRepository, userRepository);
+    public RefreshTokenCipher refreshTokenCipher() {
+        String key = Base64.getEncoder().encodeToString(new byte[32]);
+        return RefreshTokenCipher.fromSpec("k1", "k1:" + key);
+    }
+
+    @Bean
+    public SessionService sessionService(
+            SessionRepository sessionRepository,
+            UserRepository userRepository,
+            RefreshTokenCipher refreshTokenCipher) {
+        return new SessionService(sessionRepository, userRepository, refreshTokenCipher);
     }
 
     @Bean

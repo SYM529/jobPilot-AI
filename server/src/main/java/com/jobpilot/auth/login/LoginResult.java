@@ -10,14 +10,16 @@ public record LoginResult(
         long userId,
         String accessToken,
         long accessTokenExpiresIn,
-        String refreshToken) {
+        String refreshToken,
+        String rotationKey) {
 
     @Override
     public String toString() {
-        // access token 是短期凭据、refresh token 是长期凭据，两者都不进日志
+        // access token / refresh token / rotationKey 都不进日志
         return "LoginResult{userId=" + userId
                 + ", accessToken=<withheld>"
                 + ", accessTokenExpiresIn=" + accessTokenExpiresIn
-                + ", refreshToken=<withheld>}";
+                + ", refreshToken=<withheld>"
+                + ", rotationKey=" + (rotationKey == null ? "null" : "<withheld>") + "}";
     }
 }

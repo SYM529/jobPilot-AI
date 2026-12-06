@@ -106,8 +106,23 @@ public class AuthConfiguration {
     @ConditionalOnProperty(prefix = "app.auth.jwt", name = "primary-kid")
     public SessionService sessionService(
             com.jobpilot.auth.session.SessionRepository sessionRepository,
-            UserRepository userRepository) {
-        return new SessionService(sessionRepository, userRepository);
+            UserRepository userRepository,
+            ObjectProvider<com.jobpilot.auth.session.RefreshTokenCipher> cipherProvider) {
+        return new SessionService(
+                sessionRepository, userRepository, cipherProvider.getIfAvailable());
+    }
+
+    /**
+     * E.22-A-R3e：幂等暂存加解密。缺 {@code active-kid} 时不创建（幂等能力关闭）；
+     * 配置存在但非法（base64/长度/activeKid 不存在）→ 构造失败 = 启动失败（fail-closed）。
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "app.auth.rotation", name = "active-kid")
+    public com.jobpilot.auth.session.RefreshTokenCipher refreshTokenCipher(
+            AuthProperties properties) {
+        AuthProperties.Rotation rotation = properties.getRotation();
+        return com.jobpilot.auth.session.RefreshTokenCipher.fromSpec(
+                rotation.getActiveKid(), rotation.getKeys());
     }
 
     /**

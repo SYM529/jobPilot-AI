@@ -158,6 +158,106 @@ public class JdbcSessionRepository implements SessionRepository {
     }
 
     // ------------------------------------------------------------------
+    // E.22-A-R3e：V20 family 与幂等流水
+    // ------------------------------------------------------------------
+
+    @Override
+    public void insertFamily(long userId, String familyId, String rotationKeyHash) {
+        Objects.requireNonNull(familyId, "familyId 不能为 null");
+        requireOptionalHash(rotationKeyHash, "rotationKeyHash");
+        jdbc.update(
+                "INSERT INTO refresh_families "
+                        + "(family_id, user_id, rotation_key_hash, created_at, revoked_at) "
+                        + "VALUES (?, ?, ?, NOW(3), NULL)",
+                familyId, userId, rotationKeyHash);
+    }
+
+    @Override
+    public Optional<RefreshFamily> findFamily(String familyId) {
+        Objects.requireNonNull(familyId, "familyId 不能为 null");
+        List<RefreshFamily> rows = jdbc.query(
+                "SELECT family_id, user_id, rotation_key_hash, created_at, revoked_at "
+                        + "FROM refresh_families WHERE family_id = ?",
+                (rs, rowNum) -> new RefreshFamily(
+                        rs.getString("family_id"),
+                        rs.getLong("user_id"),
+                        rs.getString("rotation_key_hash"),
+                        toInstant(rs.getTimestamp("created_at"), "created_at"),
+                        toInstant(rs.getTimestamp("revoked_at"), "revoked_at")),
+                familyId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    @Override
+    public void insertJournal(NewRotationJournalEntry entry) {
+        requireHash(entry.oldTokenHash());
+        requireHash(entry.rotationKeyHash());
+        int rows = jdbc.update(
+                "INSERT INTO refresh_rotation_journal "
+                        + "(user_id, family_id, old_token_hash, rotation_key_hash, new_session_id, "
+                        + " successor_iv, successor_ct, key_version, created_at, expires_at) "
+                        + "SELECT ?, ?, ?, ?, ?, ?, ?, ?, revoked_at, "
+                        + "       DATE_ADD(revoked_at, INTERVAL 10 SECOND) "
+                        + "FROM user_sessions WHERE id = ? AND user_id = ? AND family_id = ?",
+                entry.userId(), entry.familyId(), entry.oldTokenHash(), entry.rotationKeyHash(),
+                entry.newSessionId(), entry.successorIv(), entry.successorCt(), entry.keyVersion(),
+                entry.rotatedFromId(), entry.userId(), entry.familyId());
+        if (rows != 1) {
+            // 旧行不存在/不属于该 user+family：协议外状态，整体回滚
+            throw new IllegalStateException("rotation journal insert affected " + rows);
+        }
+    }
+
+    @Override
+    public Optional<RotationJournalEntry> findJournalForReplay(
+            String oldTokenHash, String rotationKeyHash) {
+        requireHash(oldTokenHash);
+        requireHash(rotationKeyHash);
+        List<RotationJournalEntry> rows = jdbc.query(
+                "SELECT id, user_id, family_id, old_token_hash, rotation_key_hash, new_session_id, "
+                        + "successor_iv, successor_ct, key_version, created_at, expires_at "
+                        + "FROM refresh_rotation_journal "
+                        + "WHERE old_token_hash = ? AND rotation_key_hash = ? "
+                        + "  AND expires_at >= NOW(3) FOR SHARE",
+                (rs, rowNum) -> new RotationJournalEntry(
+                        rs.getLong("id"),
+                        rs.getLong("user_id"),
+                        rs.getString("family_id"),
+                        rs.getString("old_token_hash"),
+                        rs.getString("rotation_key_hash"),
+                        rs.getLong("new_session_id"),
+                        rs.getBytes("successor_iv"),
+                        rs.getBytes("successor_ct"),
+                        rs.getString("key_version"),
+                        toInstant(rs.getTimestamp("created_at"), "created_at"),
+                        toInstant(rs.getTimestamp("expires_at"), "expires_at")),
+                oldTokenHash, rotationKeyHash);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    @Override
+    public Optional<Integer> findTokenVersion(long sessionId) {
+        List<Integer> rows = jdbc.query(
+                "SELECT token_version FROM user_sessions WHERE id = ?",
+                (rs, rowNum) -> rs.getInt(1),
+                sessionId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    @Override
+    public int deleteExpiredJournal() {
+        return jdbc.update(
+                "DELETE FROM refresh_rotation_journal WHERE expires_at < NOW(3) LIMIT 200");
+    }
+
+    // ------------------------------------------------------------------
+
+    private static void requireOptionalHash(String value, String name) {
+        if (value != null && value.length() != RefreshTokens.HASH_LENGTH) {
+            throw new IllegalArgumentException(
+                    name + " 必须为 " + RefreshTokens.HASH_LENGTH + " 字符的 SHA-256 hex 或 null");
+        }
+    }
 
     private static long requireKey(KeyHolder keyHolder, String what) {
         Number key = keyHolder.getKey();

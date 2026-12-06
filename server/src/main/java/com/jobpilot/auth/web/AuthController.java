@@ -93,7 +93,8 @@ public class AuthController {
                 HttpHeaders.SET_COOKIE, RefreshCookieWriter.issuedCookie(result.refreshToken(), secureCookie));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(
-                        TokenResponse.bearer(result.accessToken(), result.accessTokenExpiresIn()),
+                        TokenResponse.bearer(
+                                result.accessToken(), result.accessTokenExpiresIn(), result.rotationKey()),
                         RequestIdFilter.currentRequestId(httpRequest)));
     }
 
@@ -107,8 +108,12 @@ public class AuthController {
         if (!RefreshCookieWriter.CSRF_HEADER_VALUE.equals(csrf)) {
             throw new BusinessException(ApiErrorCode.UNTRUSTED_REQUEST, null);
         }
+        // E.22-A-R3e：可选 X-Rotation-Id；缺失/格式非法由服务层按无头处理
+        String rotationKey = httpRequest.getHeader(
+                com.jobpilot.auth.session.RotationKeyHeader.NAME);
         // 明文令牌只在 cookie → 服务层摘要这一瞬间存在
-        LoginResult result = requireAuthService().refresh(RefreshCookieWriter.extract(httpRequest));
+        LoginResult result = requireAuthService()
+                .refresh(RefreshCookieWriter.extract(httpRequest), rotationKey);
         httpResponse.addHeader(
                 HttpHeaders.SET_COOKIE, RefreshCookieWriter.issuedCookie(result.refreshToken(), secureCookie));
         return ResponseEntity.ok(ApiResponse.ok(

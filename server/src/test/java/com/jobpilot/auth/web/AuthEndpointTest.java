@@ -28,6 +28,8 @@ import org.springframework.web.context.WebApplicationContext;
 
 import com.jobpilot.auth.AuthTestFixtures;
 import com.jobpilot.auth.identity.JwtAuthenticationFilter;
+import com.jobpilot.auth.session.RefreshTokens;
+import com.jobpilot.auth.session.RotationKeyHeader;
 import com.jobpilot.auth.token.JwtCodec;
 import com.jobpilot.user.web.MeController;
 import com.jobpilot.user.web.UserController;
@@ -94,8 +96,8 @@ class AuthEndpointTest {
                 .build();
     }
 
-    /** 登录并返回（accessToken, refreshCookie）。 */
-    private record Session(String accessToken, Cookie refreshCookie) {
+    /** 登录并返回（accessToken, refreshCookie, rotationKey）。 */
+    private record Session(String accessToken, Cookie refreshCookie, String rotationKey) {
     }
 
     private Session login() throws Exception {
@@ -108,8 +110,9 @@ class AuthEndpointTest {
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.data.expiresIn").value(7200))
                 .andReturn();
-        String accessToken = com.jayway.jsonpath.JsonPath.read(
-                result.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.data.accessToken");
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        String accessToken = com.jayway.jsonpath.JsonPath.read(body, "$.data.accessToken");
+        String rotationKey = com.jayway.jsonpath.JsonPath.read(body, "$.data.rotationKey");
         String setCookie = result.getResponse().getHeader("Set-Cookie");
         String tokenValue = setCookie.substring(
                 setCookie.indexOf(RefreshCookieWriter.COOKIE_NAME + "=")
@@ -117,7 +120,8 @@ class AuthEndpointTest {
         if (tokenValue.contains(";")) {
             tokenValue = tokenValue.substring(0, tokenValue.indexOf(';'));
         }
-        return new Session(accessToken, new Cookie(RefreshCookieWriter.COOKIE_NAME, tokenValue));
+        return new Session(
+                accessToken, new Cookie(RefreshCookieWriter.COOKIE_NAME, tokenValue), rotationKey);
     }
 
     // ------------------------------------------------------------------
@@ -504,6 +508,85 @@ class AuthEndpointTest {
         org.junit.jupiter.api.Assumptions.assumeTrue(false,
                 "NOT_RUN：数据库故障注入属 BLOCKED 集成测试范围（真实 JDBC 层无法在替身上模拟）");
         assertThat(true).isTrue();
+    }
+
+    // ------------------------------------------------------------------
+    // E.22-A-R3e：rotationKey 与幂等回放
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("R3e 登录：响应体包含 43 字符 rotationKey")
+    void login_includesRotationKey() throws Exception {
+        Session session = login();
+        assertThat(session.rotationKey()).hasSize(43).matches("[A-Za-z0-9_-]{43}");
+    }
+
+    @Test
+    @DisplayName("R3e 同旧 cookie + 同 rotationKey 重放 → 200 且返回同一 refresh token")
+    void rotate_sameKey_replaysSameSuccessor() throws Exception {
+        Session session = login();
+
+        MvcResult first = rotateWithKey(session.refreshCookie(), session.rotationKey());
+        String firstSetCookie = first.getResponse().getHeader("Set-Cookie");
+        MvcResult replay = rotateWithKey(session.refreshCookie(), session.rotationKey());
+
+        assertThat(replay.getResponse().getHeader("Set-Cookie")).isEqualTo(firstSetCookie);
+    }
+
+    @Test
+    @DisplayName("R3e 同旧 cookie + 不同 rotationKey → 409，family 未撤销（新 cookie 仍可轮换）")
+    void rotate_differentKey_is409_andFamilySurvives() throws Exception {
+        Session session = login();
+        MvcResult first = rotateWithKey(session.refreshCookie(), session.rotationKey());
+
+        mockMvc.perform(post("/api/v1/auth/sessions/rotations")
+                        .header(RefreshCookieWriter.CSRF_HEADER, RefreshCookieWriter.CSRF_HEADER_VALUE)
+                        .header(RotationKeyHeader.NAME, RefreshTokens.generate())
+                        .cookie(session.refreshCookie()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(40901));
+
+        // family 未被撤销：首次轮换下发的新 cookie 用原 key 仍可继续
+        rotateWithKey(cookieFrom(first), session.rotationKey());
+    }
+
+    @Test
+    @DisplayName("R3e 非法格式的 rotationKey 按缺头处理 → 409（不是 40001）")
+    void rotate_malformedKey_ignoredAsAbsent() throws Exception {
+        Session session = login();
+        rotateWithKey(session.refreshCookie(), session.rotationKey());
+
+        mockMvc.perform(post("/api/v1/auth/sessions/rotations")
+                        .header(RefreshCookieWriter.CSRF_HEADER, RefreshCookieWriter.CSRF_HEADER_VALUE)
+                        .header(RotationKeyHeader.NAME, "broken-key")
+                        .cookie(session.refreshCookie()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(40901));
+    }
+
+    private MvcResult rotateWithKey(Cookie cookie, String rotationKey) throws Exception {
+        org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request =
+                post("/api/v1/auth/sessions/rotations")
+                        .header(RefreshCookieWriter.CSRF_HEADER, RefreshCookieWriter.CSRF_HEADER_VALUE)
+                        .cookie(cookie);
+        if (rotationKey != null) {
+            request.header(RotationKeyHeader.NAME, rotationKey);
+        }
+        return mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andReturn();
+    }
+
+    private static Cookie cookieFrom(MvcResult result) {
+        String setCookie = result.getResponse().getHeader("Set-Cookie");
+        String value = setCookie.substring(
+                setCookie.indexOf(RefreshCookieWriter.COOKIE_NAME + "=")
+                        + (RefreshCookieWriter.COOKIE_NAME + "=").length());
+        if (value.contains(";")) {
+            value = value.substring(0, value.indexOf(';'));
+        }
+        return new Cookie(RefreshCookieWriter.COOKIE_NAME, value);
     }
 
     private static String extractMessage(MvcResult result) throws Exception {

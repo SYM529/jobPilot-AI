@@ -33,12 +33,54 @@ public class AuthProperties {
 
     private final Cookie cookie = new Cookie();
 
+    private final Rotation rotation = new Rotation();
+
     public Jwt getJwt() {
         return jwt;
     }
 
     public Cookie getCookie() {
         return cookie;
+    }
+
+    public Rotation getRotation() {
+        return rotation;
+    }
+
+    /**
+     * E.22-A-R3e：refresh 幂等暂存的 AES 密钥配置。
+     *
+     * <p>环境变量（与 JWT keys 同一注入模式）：
+     * <pre>
+     * APP_AUTH_ROTATION_ACTIVE_KID=k1
+     * APP_AUTH_ROTATION_KEYS=k1:&lt;base64 32B&gt;,k2:&lt;base64 32B&gt;
+     * </pre>
+     * 缺 {@code active-kid} = 幂等能力关闭（登录不签发 rotationKey）；一旦配置但内容非法，
+     * 启动失败（fail-closed）。
+     */
+    public static class Rotation {
+
+        /** 用于加密的 KID；缺失即关闭幂等暂存能力。 */
+        private String activeKid;
+
+        /** {@code kid:base64,kid2:base64}；密钥不得入库、入仓、入日志。 */
+        private String keys;
+
+        public String getActiveKid() {
+            return activeKid;
+        }
+
+        public void setActiveKid(String activeKid) {
+            this.activeKid = activeKid;
+        }
+
+        public String getKeys() {
+            return keys;
+        }
+
+        public void setKeys(String keys) {
+            this.keys = keys;
+        }
     }
 
     /**

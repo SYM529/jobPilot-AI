@@ -78,4 +78,42 @@ public interface SessionRepository {
      * @return 撤销的行数
      */
     int revokeAllForUser(long userId, String reason);
+
+    // ------------------------------------------------------------------
+    // E.22-A-R3e：V20 family 与幂等流水
+    // ------------------------------------------------------------------
+
+    /**
+     * 登录时插入 family 行（必须与 {@link #insertInitialSession} 同一事务，且在它之前）。
+     *
+     * @param rotationKeyHash {@code SHA-256(rotationKey)}；加密未启用或迁移前为 {@code null}
+     */
+    void insertFamily(long userId, String familyId, String rotationKeyHash);
+
+    /** 按 family_id 读取 family（用于幂等分支的 key 比对与撤销判定）。 */
+    Optional<RefreshFamily> findFamily(String familyId);
+
+    /**
+     * 插入一条幂等流水。时间列由数据库计算（{@code created_at=NOW(3)}，
+     * {@code expires_at=revoked_at+10s}）。
+     *
+     * @throws org.springframework.dao.DuplicateKeyException 命中 {@code uk_rotation_idem}
+     */
+    void insertJournal(NewRotationJournalEntry entry);
+
+    /**
+     * 幂等回放读取：按 {@code (old_token_hash, rotation_key_hash)} 且未过期，
+     * 使用当前读（{@code FOR SHARE}）。
+     */
+    Optional<RotationJournalEntry> findJournalForReplay(String oldTokenHash, String rotationKeyHash);
+
+    /** 读取后继 session 的 token_version（回放响应需要版本号）。 */
+    Optional<Integer> findTokenVersion(long sessionId);
+
+    /**
+     * 机会式清理：删除已过期流水（{@code expires_at < NOW(3)}），最多 200 行。
+     *
+     * @return 删除行数
+     */
+    int deleteExpiredJournal();
 }

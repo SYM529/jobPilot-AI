@@ -3,9 +3,13 @@ package com.jobpilot.auth.session;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+
+import org.springframework.dao.DuplicateKeyException;
 
 /**
  * {@link SessionRepository} 的<b>测试替身</b>（E.2-C2-b）。
@@ -26,6 +30,12 @@ public class InMemorySessionRepository implements SessionRepository {
     private long sequence = 0;
 
     private final List<UserSession> rows = new ArrayList<>();
+
+    private final Map<String, RefreshFamily> families = new LinkedHashMap<>();
+
+    private final List<RotationJournalEntry> journal = new ArrayList<>();
+
+    private long journalSequence = 0;
 
     private Instant dbNow = Instant.parse("2026-01-01T00:00:00Z");
 
@@ -112,6 +122,12 @@ public class InMemorySessionRepository implements SessionRepository {
                 changed++;
             }
         }
+        RefreshFamily family = families.get(familyId);
+        if (family != null && !family.isRevoked()) {
+            families.put(familyId, new RefreshFamily(
+                    family.familyId(), family.userId(), family.rotationKeyHash(),
+                    family.createdAt(), dbNow));
+        }
         return changed;
     }
 
@@ -137,7 +153,68 @@ public class InMemorySessionRepository implements SessionRepository {
                 changed++;
             }
         }
+        families.replaceAll((id, family) -> family.userId() == userId && !family.isRevoked()
+                ? new RefreshFamily(family.familyId(), family.userId(), family.rotationKeyHash(),
+                        family.createdAt(), dbNow)
+                : family);
         return changed;
+    }
+
+    @Override
+    public void insertFamily(long userId, String familyId, String rotationKeyHash) {
+        if (families.containsKey(familyId)) {
+            throw new DuplicateKeyException("refresh_families.PRIMARY");
+        }
+        families.put(familyId, new RefreshFamily(familyId, userId, rotationKeyHash, dbNow, null));
+    }
+
+    @Override
+    public Optional<RefreshFamily> findFamily(String familyId) {
+        return Optional.ofNullable(families.get(familyId));
+    }
+
+    @Override
+    public void insertJournal(NewRotationJournalEntry entry) {
+        boolean duplicate = journal.stream().anyMatch(r ->
+                r.oldTokenHash().equals(entry.oldTokenHash())
+                        && r.rotationKeyHash().equals(entry.rotationKeyHash()));
+        if (duplicate) {
+            throw new DuplicateKeyException("refresh_rotation_journal.uk_rotation_idem");
+        }
+        Instant revokedAt = rows.stream()
+                .filter(r -> r.id() == entry.rotatedFromId())
+                .map(UserSession::revokedAt)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(dbNow);
+        journal.add(new RotationJournalEntry(
+                ++journalSequence, entry.userId(), entry.familyId(),
+                entry.oldTokenHash(), entry.rotationKeyHash(), entry.newSessionId(),
+                entry.successorIv(), entry.successorCt(), entry.keyVersion(),
+                dbNow, revokedAt.plus(Duration.ofSeconds(10))));
+    }
+
+    @Override
+    public Optional<RotationJournalEntry> findJournalForReplay(
+            String oldTokenHash, String rotationKeyHash) {
+        return journal.stream()
+                .filter(r -> r.oldTokenHash().equals(oldTokenHash)
+                        && r.rotationKeyHash().equals(rotationKeyHash)
+                        && !r.expiresAt().isBefore(dbNow))
+                .findFirst();
+    }
+
+    @Override
+    public Optional<Integer> findTokenVersion(long sessionId) {
+        return rows.stream().filter(r -> r.id() == sessionId)
+                .map(UserSession::tokenVersion).findFirst();
+    }
+
+    @Override
+    public int deleteExpiredJournal() {
+        int before = journal.size();
+        journal.removeIf(r -> r.expiresAt().isBefore(dbNow));
+        return before - journal.size();
     }
 
     // ------------------------------------------------------------------

@@ -5,6 +5,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.jobpilot.user.domain.User;
@@ -31,6 +34,8 @@ public class SessionService {
     /** ADR-002 §6：'rotated' 后的并发宽限窗口，原样保留，不得调整。 */
     public static final Duration CONCURRENT_WINDOW = Duration.ofSeconds(10);
 
+    private static final Logger log = LoggerFactory.getLogger(SessionService.class);
+
     private final SessionRepository repository;
 
     /**
@@ -40,9 +45,18 @@ public class SessionService {
      */
     private final UserRepository userRepository;
 
+    /** 幂等暂存加解密；未配置 rotation 密钥时为 {@code null}（幂等能力关闭）。 */
+    private final RefreshTokenCipher cipher;
+
     public SessionService(SessionRepository repository, UserRepository userRepository) {
+        this(repository, userRepository, null);
+    }
+
+    public SessionService(
+            SessionRepository repository, UserRepository userRepository, RefreshTokenCipher cipher) {
         this.repository = Objects.requireNonNull(repository, "repository 不能为 null");
         this.userRepository = Objects.requireNonNull(userRepository, "userRepository 不能为 null");
+        this.cipher = cipher;
     }
 
     /**
@@ -53,9 +67,23 @@ public class SessionService {
      */
     @Transactional(rollbackFor = Exception.class)
     public RotationOutcome rotate(String presentedRefreshToken) {
+        return rotate(presentedRefreshToken, null);
+    }
+
+    /**
+     * 轮换 refresh token（E.22-A-R3e：可选 {@code X-Rotation-Id} 幂等回放）。
+     *
+     * @param presentedRefreshToken 客户端提交的明文 refresh token
+     * @param rawRotationKey        {@code X-Rotation-Id} 原值；缺失/非法格式按无头处理
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RotationOutcome rotate(String presentedRefreshToken, String rawRotationKey) {
         if (presentedRefreshToken == null || presentedRefreshToken.isBlank()) {
             return RotationOutcome.invalid();
         }
+
+        // 四态判定：absent/malformed → null（malformed 已记 WARN，不记值）
+        String rotationKey = RotationKeyHeader.sanitize(rawRotationKey);
 
         // 服务端按 hash 查找，不信任客户端传入的任何会话 id（ADR-002 §5）
         String hash = RefreshTokens.sha256Hex(presentedRefreshToken);
@@ -69,7 +97,7 @@ public class SessionService {
         java.time.Instant dbNow = locked.get().dbNow();
 
         if (session.isRevoked()) {
-            return classifyRevoked(session, dbNow);
+            return classifyRevoked(session, dbNow, rotationKey);
         }
 
         // ③ 有效性校验（全基于 db_now）
@@ -106,8 +134,69 @@ public class SessionService {
                 RefreshTokens.sha256Hex(newRefreshToken),
                 session.tokenVersion() + 1, session.id(), session.familyExpiresAt());
 
+        // ⑦ 幂等流水：仅当请求头合法且与 family key 匹配时写入；
+        //    缺头/格式非法/不匹配/历史 family（hash NULL）都保持既有行为，不写 journal。
+        if (rotationKey != null) {
+            writeJournalIfMatched(session, hash, rotationKey, newId, newRefreshToken);
+        }
+
+        // ⑧ 机会式清理：只删已过期行（V7 已验证与回放互斥）
+        repository.deleteExpiredJournal();
+
         return RotationOutcome.rotated(session.userId(), session.familyId(),
                 newRefreshToken, newId, session.tokenVersion() + 1);
+    }
+
+    private void writeJournalIfMatched(
+            UserSession session, String oldHash, String rotationKey,
+            long newSessionId, String newRefreshToken) {
+        String keyHash = RefreshTokens.sha256Hex(rotationKey);
+        Optional<RefreshFamily> family = repository.findFamily(session.familyId());
+        boolean matched = family.isPresent()
+                && !family.get().isRevoked()
+                && family.get().rotationKeyHash() != null
+                && family.get().rotationKeyHash().equals(keyHash);
+        if (!matched) {
+            if (family.isPresent() && family.get().rotationKeyHash() != null) {
+                log.info("rotation_key_mismatch=true");
+            }
+            return;
+        }
+        if (cipher == null) {
+            // family 有 key 但本实例无密钥表：无法加密 → fail closed（500）
+            throw new IllegalStateException("rotation cipher unavailable");
+        }
+        RefreshTokenCipher.EncryptedSuccessor encrypted = cipher.encrypt(
+                newRefreshToken, session.userId(), session.familyId(), oldHash, keyHash);
+        try {
+            repository.insertJournal(new NewRotationJournalEntry(
+                    session.userId(), session.familyId(), oldHash, keyHash,
+                    session.id(), newSessionId,
+                    encrypted.iv(), encrypted.ciphertext(), encrypted.keyVersion()));
+        } catch (DuplicateKeyException ex) {
+            // 兜底：另一事务已写入同一逻辑轮换；让当前事务回滚，由 AuthService 重读回放
+            throw new RotationJournalConflictException(oldHash, keyHash);
+        }
+    }
+
+    /**
+     * journal 唯一键冲突后的重放（新事务）：按 {@code (old_hash, key_hash)} 读取未过期流水，
+     * 解密并返回同一后继。找不到/已过期时抛异常（500），绝不伪造成功。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RotationOutcome replayAfterJournalConflict(String oldTokenHash, String rotationKeyHash) {
+        if (cipher == null) {
+            throw new IllegalStateException("rotation cipher unavailable");
+        }
+        RotationJournalEntry row = repository.findJournalForReplay(oldTokenHash, rotationKeyHash)
+                .orElseThrow(() -> new IllegalStateException("rotation journal replay failed"));
+        String plain = cipher.decrypt(
+                row.successorIv(), row.successorCt(), row.keyVersion(),
+                row.userId(), row.familyId(), row.oldTokenHash(), row.rotationKeyHash());
+        int version = repository.findTokenVersion(row.newSessionId())
+                .orElseThrow(() -> new IllegalStateException("rotation successor missing"));
+        return RotationOutcome.rotated(
+                row.userId(), row.familyId(), plain, row.newSessionId(), version);
     }
 
     /**
@@ -121,9 +210,14 @@ public class SessionService {
             throw new IllegalArgumentException("userId 必须为正整数");
         }
         String refreshToken = RefreshTokens.generate();
+        String familyId = UUID.randomUUID().toString();
+        // V20：family 行必须先于 session 行（同事务）；无密钥时 rotation_key_hash 为 NULL
+        String rotationKey = cipher == null ? null : RefreshTokens.generate();
+        String rotationKeyHash = rotationKey == null ? null : RefreshTokens.sha256Hex(rotationKey);
+        repository.insertFamily(userId, familyId, rotationKeyHash);
         long sessionId = repository.insertInitialSession(
-                userId, UUID.randomUUID().toString(), RefreshTokens.sha256Hex(refreshToken));
-        return new CreatedSession(sessionId, refreshToken);
+                userId, familyId, RefreshTokens.sha256Hex(refreshToken));
+        return new CreatedSession(sessionId, refreshToken, rotationKey);
     }
 
     /** 单设备登出（幂等：已撤销/不存在都返回 0 行，不报错）。 */
@@ -170,13 +264,15 @@ public class SessionService {
     /**
      * 已撤销行的分类（ADR-002 §6 的 CONCURRENT/REUSED/REVOKED 三分支）。
      */
-    private RotationOutcome classifyRevoked(UserSession session, java.time.Instant dbNow) {
+    private RotationOutcome classifyRevoked(
+            UserSession session, java.time.Instant dbNow, String rotationKey) {
         String reason = session.revokeReason();
         if ("rotated".equals(reason)) {
-            // db_now - revoked_at ≤ 10s → 并发刷新（409，family 不撤销）；超窗 → 重放（401，撤销 family）
+            // db_now - revoked_at ≤ 10s → 并发刷新／幂等回放；超窗 → 重放（401，撤销 family）
             Duration sinceRevocation = Duration.between(session.revokedAt(), dbNow);
             if (sinceRevocation.compareTo(CONCURRENT_WINDOW) <= 0) {
-                return RotationOutcome.concurrent(session);
+                return tryReplay(session, dbNow, rotationKey)
+                        .orElseGet(() -> RotationOutcome.concurrent(session));
             }
             repository.revokeFamily(session.userId(), session.familyId(), "reuse_detected");
             return RotationOutcome.reused(session);
@@ -185,13 +281,58 @@ public class SessionService {
         return RotationOutcome.revoked(session);
     }
 
+    /**
+     * 幂等回放（R3b §2.4 matched 分支）：仅当请求头合法、family 未撤销且 key hash 匹配、
+     * journal 未过期时命中；任一不满足即返回 empty，落回既有分类。
+     */
+    private Optional<RotationOutcome> tryReplay(
+            UserSession session, java.time.Instant dbNow, String rotationKey) {
+        if (rotationKey == null) {
+            return Optional.empty();
+        }
+        String keyHash = RefreshTokens.sha256Hex(rotationKey);
+        Optional<RefreshFamily> familyOpt = repository.findFamily(session.familyId());
+        if (familyOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        RefreshFamily family = familyOpt.get();
+        if (family.isRevoked() || family.rotationKeyHash() == null) {
+            return Optional.empty();
+        }
+        if (!family.rotationKeyHash().equals(keyHash)) {
+            // 不同 key：不进入幂等分支，不撤销 family，退回既有 10s 分类
+            log.info("rotation_key_mismatch=true");
+            return Optional.empty();
+        }
+        Optional<RotationJournalEntry> journal = repository.findJournalForReplay(
+                session.refreshTokenHash(), keyHash);
+        if (journal.isEmpty() || dbNow.isAfter(journal.get().expiresAt())) {
+            return Optional.empty();
+        }
+        if (cipher == null) {
+            // family 有 key 但本实例无密钥表：fail closed（500），不得回退为 409/401
+            throw new IllegalStateException("rotation cipher unavailable");
+        }
+        RotationJournalEntry row = journal.get();
+        String plain = cipher.decrypt(
+                row.successorIv(), row.successorCt(), row.keyVersion(),
+                row.userId(), row.familyId(), row.oldTokenHash(), row.rotationKeyHash());
+        int version = repository.findTokenVersion(row.newSessionId())
+                .orElse(session.tokenVersion() + 1);
+        log.info("rotation_replay_hit=true");
+        return Optional.of(RotationOutcome.rotated(
+                row.userId(), row.familyId(), plain, row.newSessionId(), version));
+    }
+
     /** 登录产出的会话凭据。 */
-    public record CreatedSession(long sessionId, String refreshToken) {
+    public record CreatedSession(long sessionId, String refreshToken, String rotationKey) {
 
         @Override
         public String toString() {
-            // 明文 refresh token 不进日志
-            return "CreatedSession{sessionId=" + sessionId + ", refreshToken=<withheld>}";
+            // 明文 refresh token / rotationKey 不进日志
+            return "CreatedSession{sessionId=" + sessionId
+                    + ", refreshToken=<withheld>"
+                    + ", rotationKey=" + (rotationKey == null ? "null" : "<withheld>") + "}";
         }
     }
 }

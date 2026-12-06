@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import com.jobpilot.auth.password.PasswordHasher;
 import com.jobpilot.auth.password.Argon2PasswordHasher;
+import com.jobpilot.auth.session.RotationJournalConflictException;
 import com.jobpilot.auth.session.RotationOutcome;
 import com.jobpilot.auth.session.SessionService;
 import com.jobpilot.auth.token.JwtCodec;
@@ -120,7 +121,8 @@ public class AuthService {
         String accessToken = jwtCodec.issue(account.id());
         SessionService.CreatedSession session = sessionService.createSession(account.id());
         return new LoginResult(
-                account.id(), accessToken, jwtCodec.accessTokenTtlSeconds(), session.refreshToken());
+                account.id(), accessToken, jwtCodec.accessTokenTtlSeconds(),
+                session.refreshToken(), session.rotationKey());
     }
 
     /**
@@ -141,13 +143,31 @@ public class AuthService {
      * @throws BusinessException 上表中的各失败语义
      */
     public LoginResult refresh(String presentedRefreshToken) {
-        RotationOutcome outcome = sessionService.rotate(presentedRefreshToken);
+        return refresh(presentedRefreshToken, null);
+    }
+
+    /**
+     * 轮换 refresh token（E.22-A-R3e：可选 {@code X-Rotation-Id}）。
+     *
+     * <p>幂等回放命中时返回与首次轮换<b>相同的 refresh token</b>（新 access token 照常签发）。
+     * 唯一键冲突兜底：{@link SessionService#rotate} 回滚后，本方法在新事务中重读 journal 回放；
+     * 仍失败则冒泡 500（绝不伪造成功）。
+     */
+    public LoginResult refresh(String presentedRefreshToken, String rotationKey) {
+        RotationOutcome outcome;
+        try {
+            outcome = sessionService.rotate(presentedRefreshToken, rotationKey);
+        } catch (RotationJournalConflictException conflict) {
+            outcome = sessionService.replayAfterJournalConflict(
+                    conflict.oldTokenHash(), conflict.rotationKeyHash());
+        }
         return switch (outcome.classification()) {
             case ROTATED -> new LoginResult(
                     outcome.userId(),
                     jwtCodec.issue(outcome.userId()),
                     jwtCodec.accessTokenTtlSeconds(),
-                    outcome.newRefreshToken());
+                    outcome.newRefreshToken(),
+                    null);
             case ACCOUNT_DISABLED -> throw new BusinessException(ApiErrorCode.ACCOUNT_DISABLED, null);
             case CONCURRENT_REFRESH -> throw new BusinessException(ApiErrorCode.CONCURRENT_REFRESH, null);
             case TOKEN_REUSED -> throw new BusinessException(ApiErrorCode.REFRESH_TOKEN_REUSED, null);
