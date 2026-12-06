@@ -10,6 +10,8 @@ import org.springframework.web.client.RestClient;
 
 import com.jobpilot.application.repository.ApplicationMaterialRepository;
 import com.jobpilot.application.repository.ApplicationProgressAuditLog;
+import com.jobpilot.application.repository.ApplicationVersionRepository;
+import com.jobpilot.application.repository.GenerationClaimRefRepository;
 import com.jobpilot.application.service.AiServiceMaterialSelector;
 import com.jobpilot.application.service.ApplicationService;
 import com.jobpilot.application.service.ApplicationTrackingService;
@@ -17,6 +19,9 @@ import com.jobpilot.application.service.LocalTemplateMaterialGenerator;
 import com.jobpilot.application.service.MaterialGenerationService;
 import com.jobpilot.application.service.MaterialGenerator;
 import com.jobpilot.application.service.MaterialsOverviewService;
+import com.jobpilot.application.verify.MaterialVerifier;
+import com.jobpilot.application.verify.SemanticReviewer;
+import com.jobpilot.application.verify.StructuralSemanticReviewer;
 import com.jobpilot.approval.repository.ApprovalRepository;
 import com.jobpilot.claim.service.ClaimService;
 import com.jobpilot.job.repository.JobRepository;
@@ -117,6 +122,28 @@ public class ApplicationConfiguration {
         return new ApplicationService(
                 applicationRepository, jobRepository, resumeVersionRepository,
                 jobMatchRepository, claimService, applicationMaterialRepository);
+    }
+
+    /**
+     * 材料核验（phase-d-claims-verifier §3）：独立只读复核，不写状态。
+     *
+     * <p>T6 语义审查未接入，装配 {@link StructuralSemanticReviewer}；报告如实标注
+     * {@code STRUCTURAL_ONLY}，不伪装已完成语义推理。
+     */
+    @Bean
+    public SemanticReviewer structuralSemanticReviewer() {
+        return new StructuralSemanticReviewer();
+    }
+
+    @Bean
+    public MaterialVerifier materialVerifier(
+            ApplicationVersionRepository applicationVersionRepository,
+            GenerationClaimRefRepository generationClaimRefRepository,
+            ClaimService claimService,
+            SemanticReviewer semanticReviewer) {
+        return new MaterialVerifier(
+                applicationVersionRepository, generationClaimRefRepository,
+                claimService, semanticReviewer, Clock.systemUTC());
     }
 
     /**
