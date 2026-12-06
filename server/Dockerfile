@@ -16,6 +16,10 @@ RUN groupadd --gid 10001 app \
 
 WORKDIR /app
 
+# 运行期可写目录：简历原件存储默认 app.resume.storage-root=var/resumes。
+# 容器以 UID 10001 运行，/app 属 root，必须先由 root 创建并授权，否则上传会 503。
+RUN mkdir -p /app/var && chown app:app /app/var
+
 # 相对 ./server 构建上下文；仅复制唯一运行产物
 COPY --chown=app:app target/jobpilot-server-0.0.1-SNAPSHOT.jar /app/app.jar
 

@@ -63,6 +63,10 @@ services:
       DB_USER: ${MYSQL_USER}
       DB_PASSWORD: ${MYSQL_PASSWORD}
       TZ: UTC
+      # 内部 AI 服务寻址与 HMAC（容器内必须用服务名 ai，不能用 localhost；
+      # 密钥缺失时事实抽取如实降级为 not_configured，不伪造成功）
+      APP_AI_BASE_URL: ${APP_AI_BASE_URL:-http://ai:8000}
+      APP_AI_INTERNAL_SECRET: ${APP_AI_INTERNAL_SECRET:-}
       # E.22-A 部署注入（fail-closed）：缺失时 `docker compose config` 直接拒绝启动。
       # 密钥只放在未入库的 .env；生成方式见 .env.example。
       APP_AUTH_JWT_PRIMARY_KID: ${APP_AUTH_JWT_PRIMARY_KID:?APP_AUTH_JWT_PRIMARY_KID is required}
@@ -97,6 +101,9 @@ services:
       DB_PORT: "3306"
       DB_NAME: ${MYSQL_DATABASE}
       TZ: UTC
+      # 内部 HMAC：与 Spring 的 APP_AI_INTERNAL_SECRET 必须一致；未启用时拒绝全部内部调用
+      JOBPILOT_AI_INTERNAL_HMAC_ENABLED: ${AI_INTERNAL_HMAC_ENABLED:-false}
+      JOBPILOT_AI_INTERNAL_HMAC_SECRET: ${AI_INTERNAL_HMAC_SECRET:-}
     ports:
       - "${AI_PORT:-8000}:8000"
     healthcheck:
