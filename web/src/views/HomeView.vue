@@ -24,8 +24,25 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const loading = ref(false)
+/**
+ * 首次进入时先尝试用 refresh cookie 恢复会话（E.2-C2-c）。
+ *
+ * <p>工作台是落地页、没有 `requiresAuth`，路由守卫不会替它恢复会话；
+ * 若这里不主动恢复，刷新页面后内存 access token 丢失，就会把已登录用户
+ * 误判为未登录并显示"请先登录"，表现为工作台异常。
+ */
+const sessionChecking = ref(false)
 const health = ref<HealthPayload | null>(null)
 const errorText = ref<string | null>(null)
+
+/**
+ * 各数据块的失败原因（不静默吞掉）。
+ *
+ * <p>原先各请求失败只把数字置为 null（页面显示 `—`），用户与排障者都看不到
+ * 究竟是哪一个接口失败、失败原因与 requestId。这里把真实原因收集起来统一展示，
+ * 其他卡片仍独立加载、互不拖垮。
+ */
+const loadNotes = ref<Array<{ section: string; message: string }>>([])
 
 const counts = ref({
   resumes: null as number | null,
@@ -101,45 +118,62 @@ const workflowCards = computed(() => [
   }
 ])
 
+/** 把未知异常转为可读文案（ApiError 含业务码与 requestId，便于报障）。 */
+function describeError(error: unknown): string {
+  return error instanceof ApiError ? error.toDisplayText() : '加载失败'
+}
+
 async function loadWorkspace(): Promise<void> {
   loading.value = true
   errorText.value = null
+  loadNotes.value = []
+  dashboardError.value = null
+  recentJobsError.value = null
+  recentMatchesError.value = null
   // 各请求独立失败：一张卡片不可用不影响其它卡片
   const tasks: Array<Promise<void>> = [
     listResumes()
       .then((items) => {
+        if (!Array.isArray(items)) {
+          throw new Error('简历列表响应结构不符合约定')
+        }
         counts.value.resumes = items.length
       })
-      .catch(() => {
+      .catch((error) => {
         counts.value.resumes = null
+        loadNotes.value.push({ section: '简历统计', message: describeError(error) })
       }),
     listClaims({ page: 1, pageSize: 1 })
       .then((result) => {
         counts.value.claims = result.total
       })
-      .catch(() => {
+      .catch((error) => {
         counts.value.claims = null
+        loadNotes.value.push({ section: '事实总数', message: describeError(error) })
       }),
     listClaims({ page: 1, pageSize: 1, status: 'needs_review' })
       .then((result) => {
         counts.value.pendingClaims = result.total
       })
-      .catch(() => {
+      .catch((error) => {
         counts.value.pendingClaims = null
+        loadNotes.value.push({ section: '待确认事实', message: describeError(error) })
       }),
     listJobs({ page: 1, pageSize: 1 })
       .then((result) => {
         counts.value.jobs = result.total
       })
-      .catch(() => {
+      .catch((error) => {
         counts.value.jobs = null
+        loadNotes.value.push({ section: '职位统计', message: describeError(error) })
       }),
     listMatches({ page: 1, pageSize: 1 })
       .then((result) => {
         counts.value.matches = result.total
       })
-      .catch(() => {
+      .catch((error) => {
         counts.value.matches = null
+        loadNotes.value.push({ section: '匹配统计', message: describeError(error) })
       }),
     fetchHealth()
       .then((envelope) => {
@@ -155,9 +189,9 @@ async function loadWorkspace(): Promise<void> {
         dashboard.value = summary
         dashboardError.value = null
       })
-      .catch(() => {
+      .catch((error) => {
         dashboard.value = null
-        dashboardError.value = '工作台统计暂不可用'
+        dashboardError.value = '工作台统计暂不可用：' + describeError(error)
       }),
     // 最近更新的职位（复用既有分页接口，只取 5 条）
     listJobs({ page: 1, pageSize: 5, sort: 'updatedAt,desc' })
@@ -165,9 +199,9 @@ async function loadWorkspace(): Promise<void> {
         recentJobs.value = result.items
         recentJobsError.value = null
       })
-      .catch(() => {
+      .catch((error) => {
         recentJobs.value = []
-        recentJobsError.value = '最近职位暂不可用'
+        recentJobsError.value = '最近职位暂不可用：' + describeError(error)
       }),
     // 最近的匹配结果
     listMatches({ page: 1, pageSize: 5 })
@@ -175,9 +209,9 @@ async function loadWorkspace(): Promise<void> {
         recentMatches.value = result.items
         recentMatchesError.value = null
       })
-      .catch(() => {
+      .catch((error) => {
         recentMatches.value = []
-        recentMatchesError.value = '最近匹配暂不可用'
+        recentMatchesError.value = '最近匹配暂不可用：' + describeError(error)
       })
   ]
   try {
@@ -191,10 +225,22 @@ async function loadWorkspace(): Promise<void> {
   }
 }
 
-onMounted(() => {
-  if (isLoggedIn.value) {
-    void loadWorkspace()
+onMounted(async () => {
+  if (!isLoggedIn.value) {
+    sessionChecking.value = true
+    try {
+      const restored = await authStore.restoreSession()
+      if (!restored) {
+        return
+      }
+    } catch {
+      // 恢复失败按未登录处理，由页面展示登录入口；不伪造已登录状态
+      return
+    } finally {
+      sessionChecking.value = false
+    }
   }
+  await loadWorkspace()
 })
 </script>
 
@@ -207,8 +253,12 @@ onMounted(() => {
       </p>
     </header>
 
+    <el-card v-if="sessionChecking" shadow="never" class="page-card">
+      <el-skeleton :rows="4" animated />
+    </el-card>
+
     <el-alert
-      v-if="!isLoggedIn"
+      v-else-if="!isLoggedIn"
       type="info"
       :closable="false"
       show-icon
@@ -220,6 +270,15 @@ onMounted(() => {
     </el-alert>
 
     <template v-else>
+      <el-alert v-if="loadNotes.length > 0" type="warning" :closable="false" show-icon
+        title="部分数据加载失败（其他卡片不受影响）">
+        <ul class="load-notes">
+          <li v-for="(note, index) in loadNotes" :key="index">
+            {{ note.section }}：{{ note.message }}
+          </li>
+        </ul>
+      </el-alert>
+
       <div class="flow-grid" v-loading="loading">
         <el-card
           v-for="card in workflowCards"
@@ -500,6 +559,14 @@ onMounted(() => {
 
 .login-btn {
   margin-top: 8px;
+}
+
+.load-notes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.7;
+  word-break: break-word;
 }
 
 /* E.11 / E11-1：职位概览 */

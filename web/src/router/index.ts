@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
+import { ElMessage } from 'element-plus'
 
 import { useAuthStore } from '../stores/auth'
 
@@ -151,9 +152,14 @@ router.beforeEach(async (to) => {
     return true
   }
   // 尝试用 refresh cookie 恢复会话（内存 access token 在刷新页面后必然丢失）
-  const restored = await auth.restoreSession()
-  if (restored) {
-    return true
+  try {
+    const restored = await auth.restoreSession()
+    if (restored) {
+      return true
+    }
+  } catch {
+    // 恢复过程异常按未登录处理；绝不让异常冒泡导致导航中断
+    // （表现就是点击菜单“没反应/打不开”）
   }
   return { name: 'login', query: { redirect: to.fullPath } }
 })
@@ -161,6 +167,36 @@ router.beforeEach(async (to) => {
 router.afterEach((to) => {
   const title = typeof to.meta.title === 'string' ? to.meta.title : null
   document.title = title ? `${title} · JobPilot AI` : 'JobPilot AI'
+})
+
+/**
+ * 懒加载 chunk 失效兜底（前端重新构建/发布后的常见问题）。
+ *
+ * <p>构建产物的 chunk 文件名带哈希；重建后旧文件被替换。仍停留在旧页面的用户
+ * 点击其它路由时，浏览器会去取已不存在的旧 chunk，报
+ * {@code Failed to fetch dynamically imported module}，表现为"只有当前页能点、
+ * 其它菜单点不开"。确认是 chunk 加载失败时整页跳转一次，获取新的 index.html 与
+ * chunk 清单；用 sessionStorage 在 60 秒内只自动恢复一次，避免异常情况下循环刷新。
+ */
+const CHUNK_RELOAD_KEY = 'jobpilot:chunk-reload-at'
+
+router.onError((error, to) => {
+  const message = error instanceof Error ? error.message : String(error)
+  if (/dynamically imported module|Importing a module script failed/i.test(message)) {
+    try {
+      const last = Number(window.sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? '0')
+      if (Date.now() - last < 60_000) {
+        return
+      }
+      window.sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+    } catch {
+      // sessionStorage 不可用时仍尝试恢复一次
+    }
+    window.location.assign(to.fullPath)
+    return
+  }
+  // 其它导航错误可见化：不再表现为“点了没反应”
+  ElMessage.error(`页面打开失败：${message || '未知错误'}`)
 })
 
 export default router
