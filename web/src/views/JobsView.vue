@@ -1,0 +1,633 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+
+import { ApiError } from '../api/errors'
+import { ensureApplicationForJob } from '../api/applications'
+import { getAccessToken, refreshSession } from '../api/auth'
+import { useAuthStore } from '../stores/auth'
+import {
+  createJob,
+  getJob,
+  listJobs,
+  updateJob,
+  updateJobStatus,
+  type JobDetail,
+  type JobSummary,
+  type JobWritePayload
+} from '../api/jobs'
+
+/**
+ * 职位管理页（E.3-B）。
+ *
+ * 真实链路：登录 → 手动粘贴 JD 新增 → 列表 → 详情（含原始 JD 与字段来源）→
+ * 编辑（PUT 整体替换）→ 状态维护（active/closed/unknown）。
+ *
+ * 诚实边界：全部字段由用户输入（provenance=user_edit）；不接入任何招聘平台、
+ * 不做自动采集/自动投递；保存失败保留输入，成功以服务器返回为准。
+ */
+
+const auth = useAuthStore()
+const router = useRouter()
+
+type PageState = 'loading' | 'ready' | 'unauthenticated' | 'unavailable' | 'error'
+const pageState = ref<PageState>('loading')
+const pageError = ref<string | null>(null)
+
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+const totalPages = ref(0)
+const sort = ref('createdAt,desc')
+const statusFilter = ref<string>('')
+/** E.11 / E11-2：关键词（职位名/公司名），由后端过滤，前端不做全量过滤。 */
+const keyword = ref('')
+const jobs = ref<JobSummary[]>([])
+const listLoading = ref(false)
+const listError = ref<string | null>(null)
+
+const selected = ref<JobDetail | null>(null)
+const detailLoading = ref(false)
+const detailError = ref<string | null>(null)
+
+const showCreate = ref(false)
+const createForm = reactive({
+  title: '',
+  company: '',
+  location: '',
+  salaryText: '',
+  jdText: '',
+  sourcePlatform: '',
+  sourceUrl: ''
+})
+const creating = ref(false)
+const createNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
+
+/**
+ * E.15 / E15-1：从职位列表进入材料工作区。
+ *
+ * 与职位详情、匹配结果一致，复用 E.11 的 by-job 幂等入口取用同一份申请，
+ * 不重复创建 Application、不自动生成材料、不自动批准或投递。
+ */
+const ensuringJobId = ref<number | null>(null)
+
+async function enterMaterialsWorkspace(jobId: number): Promise<void> {
+  if (ensuringJobId.value !== null) return
+  ensuringJobId.value = jobId
+  try {
+    const ensured = await ensureApplicationForJob(jobId)
+    await router.push(`/applications/${ensured.applicationId}`)
+  } catch (error) {
+    ElMessage.error(error instanceof ApiError ? error.toDisplayText() : '进入材料工作区失败')
+  } finally {
+    ensuringJobId.value = null
+  }
+}
+
+const editForm = reactive({
+  title: '',
+  company: '',
+  location: '',
+  salaryText: '',
+  jdText: '',
+  sourcePlatform: '',
+  sourceUrl: '',
+  lifecycleStatus: 'active'
+})
+const saving = ref(false)
+const saveNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
+
+const STATUSES = [
+  { value: 'active', label: '进行中' },
+  { value: 'closed', label: '已关闭' },
+  { value: 'unknown', label: '未知' }
+]
+
+onMounted(async () => {
+  if (getAccessToken() === null) {
+    const restored = await refreshSession()
+    if (!restored) {
+      pageState.value = 'unauthenticated'
+      return
+    }
+  }
+  try {
+    await auth.loadCurrentUser()
+    pageState.value = 'ready'
+    await loadList()
+  } catch (error) {
+    pageState.value = error instanceof ApiError && error.httpStatus === 503 ? 'unavailable' : 'error'
+    pageError.value = error instanceof ApiError ? error.toDisplayText() : '身份加载失败'
+  }
+})
+
+async function loadList(): Promise<void> {
+  listLoading.value = true
+  listError.value = null
+  try {
+    const result = await listJobs({
+      page: page.value,
+      pageSize: pageSize.value,
+      sort: sort.value,
+      status: statusFilter.value || undefined,
+      keyword: keyword.value.trim().length === 0 ? undefined : keyword.value.trim()
+    })
+    jobs.value = result.items
+    total.value = result.total
+    totalPages.value = result.totalPages
+  } catch (error) {
+    listError.value = error instanceof ApiError ? error.toDisplayText() : '职位列表加载失败'
+  } finally {
+    listLoading.value = false
+  }
+}
+
+function changePage(next: number): void {
+  if (next < 1 || (totalPages.value > 0 && next > totalPages.value)) {
+    return
+  }
+  page.value = next
+  void loadList()
+}
+
+function applyStatusFilter(): void {
+  page.value = 1
+  void loadList()
+}
+
+/** E.11：关键词检索（回车或点"搜索"）；清空后重置到第一页。 */
+function applyKeyword(): void {
+  page.value = 1
+  void loadList()
+}
+
+function clearKeyword(): void {
+  keyword.value = ''
+  page.value = 1
+  void loadList()
+}
+
+function openCreate(): void {
+  showCreate.value = true
+  createNotice.value = null
+}
+
+function resetCreateForm(): void {
+  createForm.title = ''
+  createForm.company = ''
+  createForm.location = ''
+  createForm.salaryText = ''
+  createForm.jdText = ''
+  createForm.sourcePlatform = ''
+  createForm.sourceUrl = ''
+}
+
+function toPayload(source: typeof createForm): JobWritePayload {
+  const text = (value: string) => (value.trim().length === 0 ? null : value.trim())
+  return {
+    title: source.title.trim(),
+    company: source.company.trim(),
+    location: text(source.location),
+    salaryText: text(source.salaryText),
+    jdText: source.jdText.trim(),
+    sourcePlatform: text(source.sourcePlatform),
+    sourceUrl: text(source.sourceUrl)
+  }
+}
+
+async function submitCreate(): Promise<void> {
+  if (creating.value) {
+    return
+  }
+  if (!createForm.title.trim() || !createForm.company.trim() || !createForm.jdText.trim()) {
+    createNotice.value = { type: 'warning', text: '职位名称、公司名称与原始职位描述为必填' }
+    return
+  }
+  creating.value = true
+  createNotice.value = null
+  try {
+    const detail = await createJob(toPayload(createForm))
+    createNotice.value = { type: 'success', text: '保存成功' }
+    showCreate.value = false
+    resetCreateForm()
+    await loadList()
+    openJob(detail.id)
+  } catch (error) {
+    // 失败保留输入
+    const display = error instanceof ApiError ? error.toDisplayText() : '保存失败'
+    const type = error instanceof ApiError && error.httpStatus === 503 ? 'warning' : 'error'
+    createNotice.value = { type, text: `保存失败，已保留输入：${display}` }
+  } finally {
+    creating.value = false
+  }
+}
+
+async function openJob(jobId: number): Promise<void> {
+  detailLoading.value = true
+  detailError.value = null
+  saveNotice.value = null
+  try {
+    const detail = await getJob(jobId)
+    selected.value = detail
+    editForm.title = detail.title
+    editForm.company = detail.company
+    editForm.location = detail.location ?? ''
+    editForm.salaryText = detail.salaryText ?? ''
+    editForm.jdText = detail.jdText ?? ''
+    editForm.sourcePlatform = detail.sourcePlatform
+    editForm.sourceUrl = detail.sourceUrl ?? ''
+    editForm.lifecycleStatus = detail.lifecycleStatus
+  } catch (error) {
+    selected.value = null
+    detailError.value = error instanceof ApiError ? error.toDisplayText() : '职位详情加载失败'
+  } finally {
+    detailLoading.value = false
+  }
+}
+
+async function saveEdits(): Promise<void> {
+  if (!selected.value || saving.value) {
+    return
+  }
+  if (!editForm.title.trim() || !editForm.company.trim() || !editForm.jdText.trim()) {
+    saveNotice.value = { type: 'warning', text: '职位名称、公司名称与原始职位描述为必填' }
+    return
+  }
+  saving.value = true
+  saveNotice.value = null
+  try {
+    const payload = { ...toPayload(editForm), lifecycleStatus: editForm.lifecycleStatus }
+    const detail = await updateJob(selected.value.id, payload)
+    selected.value = detail
+    saveNotice.value = { type: 'success', text: '已保存（服务器已确认）' }
+    await loadList()
+  } catch (error) {
+    const display = error instanceof ApiError ? error.toDisplayText() : '保存失败'
+    const type = error instanceof ApiError && error.httpStatus === 503 ? 'warning' : 'error'
+    saveNotice.value = { type, text: `保存失败，已保留输入：${display}` }
+  } finally {
+    saving.value = false
+  }
+}
+
+async function changeStatus(status: string): Promise<void> {
+  if (!selected.value) {
+    return
+  }
+  try {
+    const detail = await updateJobStatus(selected.value.id, status)
+    selected.value = detail
+    editForm.lifecycleStatus = detail.lifecycleStatus
+    saveNotice.value = { type: 'success', text: `状态已更新为 ${detail.lifecycleStatus}` }
+    await loadList()
+  } catch (error) {
+    saveNotice.value = {
+      type: 'error',
+      text: error instanceof ApiError ? error.toDisplayText() : '状态更新失败'
+    }
+  }
+}
+
+const statusTagType = (status: string): 'success' | 'info' | 'warning' =>
+  status === 'active' ? 'success' : status === 'closed' ? 'info' : 'warning'
+
+const statusLabel = (status: string): string =>
+  STATUSES.find((item) => item.value === status)?.label ?? status
+
+const sourceLabel = (sourceType: string): string =>
+  sourceType === 'user_edit' ? '用户输入' : sourceType === 'platform' ? '平台' : 'AI 推断'
+
+const canPrev = computed(() => page.value > 1)
+const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.value)
+</script>
+
+<template>
+  <section class="page">
+    <header class="page-head">
+      <h2 class="page-title">职位管理</h2>
+      <p class="page-sub">手动粘贴职位描述并保存；岗位数据仅属于你自己，不接入任何招聘平台。</p>
+    </header>
+
+    <el-card v-if="pageState === 'loading'" shadow="never" class="page-card">
+      <el-skeleton :rows="3" animated />
+    </el-card>
+
+    <el-alert v-else-if="pageState === 'unauthenticated'" type="info" :closable="false" show-icon
+      title="尚未登录" description="职位数据属于用户私有数据，需要登录后访问。">
+      <el-button type="primary" size="small" class="mt8"
+        @click="router.push({ name: 'login', query: { redirect: '/jobs' } })">去登录</el-button>
+    </el-alert>
+
+    <el-alert v-else-if="pageState === 'unavailable'" type="warning" :closable="false" show-icon
+      title="认证服务暂时不可用" :description="pageError ?? undefined" />
+
+    <el-alert v-else-if="pageState === 'error'" type="error" :closable="false" show-icon
+      title="加载失败" :description="pageError ?? undefined" />
+
+    <template v-else>
+      <el-card shadow="never" class="page-card">
+        <template #header>
+          <div class="card-head">
+            <span>我的职位（{{ total }}）</span>
+            <div class="head-actions">
+              <el-input v-model="keyword" size="small" placeholder="搜索职位名 / 公司"
+                clearable class="keyword-input" maxlength="100"
+                @keyup.enter="applyKeyword" @clear="clearKeyword" />
+              <el-button size="small" :loading="listLoading" @click="applyKeyword">搜索</el-button>
+              <el-select v-model="statusFilter" size="small" placeholder="全部状态" clearable
+                class="status-select" @change="applyStatusFilter">
+                <el-option v-for="item in STATUSES" :key="item.value" :label="item.label"
+                  :value="item.value" />
+              </el-select>
+              <el-button size="small" @click="loadList">刷新</el-button>
+              <el-button size="small" type="primary" @click="openCreate">新增职位</el-button>
+            </div>
+          </div>
+        </template>
+
+        <el-alert v-if="listError" type="error" :closable="false" show-icon :title="listError" />
+        <el-empty v-if="!listLoading && jobs.length === 0"
+          :description="keyword.trim().length > 0
+            ? `没有匹配「${keyword.trim()}」的职位`
+            : '还没有职位，点击“新增职位”粘贴一份 JD'" />
+        <el-table v-else :data="jobs" size="small" border v-loading="listLoading"
+          @row-click="(row: JobSummary) => openJob(row.id)">
+          <el-table-column prop="title" label="职位名称" min-width="150" />
+          <el-table-column prop="company" label="公司" min-width="140" />
+          <el-table-column label="地点" width="110">
+            <template #default="{ row }">{{ row.location ?? '—' }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag size="small" :type="statusTagType(row.lifecycleStatus)">
+                {{ statusLabel(row.lifecycleStatus) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="createdAt" label="创建时间" width="200" />
+          <el-table-column label="操作" width="150">
+            <template #default="{ row }">
+              <el-button size="small" link type="primary" @click.stop="openJob(row.id)">详情</el-button>
+            <!-- E.15 / E15-1：复用 by-job 幂等入口，不重复创建 Application -->
+            <el-button size="small" link type="primary"
+              :loading="ensuringJobId === row.id"
+              @click.stop="enterMaterialsWorkspace(row.id)">
+              材料工作区
+            </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="pager">
+          <el-button size="small" :disabled="!canPrev" @click="changePage(page - 1)">上一页</el-button>
+          <span class="pager-text">第 {{ page }} / {{ Math.max(totalPages, 1) }} 页</span>
+          <el-button size="small" :disabled="!canNext" @click="changePage(page + 1)">下一页</el-button>
+        </div>
+      </el-card>
+
+      <!-- 新增 -->
+      <el-card v-if="showCreate" shadow="never" class="page-card">
+        <template #header>
+          <div class="card-head">
+            <span>新增职位（粘贴完整职位描述）</span>
+            <el-button size="small" plain @click="showCreate = false">取消</el-button>
+          </div>
+        </template>
+        <el-form label-position="top">
+          <el-form-item label="职位名称（必填，≤255）">
+            <el-input v-model="createForm.title" maxlength="255" show-word-limit />
+          </el-form-item>
+          <el-form-item label="公司名称（必填，≤255）">
+            <el-input v-model="createForm.company" maxlength="255" show-word-limit />
+          </el-form-item>
+          <div class="grid-2">
+            <el-form-item label="工作地点（≤255）">
+              <el-input v-model="createForm.location" maxlength="255" />
+            </el-form-item>
+            <el-form-item label="薪资（文本，≤255）">
+              <el-input v-model="createForm.salaryText" maxlength="255" />
+            </el-form-item>
+          </div>
+          <el-form-item label="原始职位描述（必填，≤200000 字符）">
+            <el-input v-model="createForm.jdText" type="textarea" :rows="10" maxlength="200000"
+              show-word-limit placeholder="粘贴完整 JD" />
+          </el-form-item>
+          <div class="grid-2">
+            <el-form-item label="来源平台（可选，≤32；留空记为 manual）">
+              <el-input v-model="createForm.sourcePlatform" maxlength="32" placeholder="如：manual / boss" />
+            </el-form-item>
+            <el-form-item label="来源链接（可选）">
+              <el-input v-model="createForm.sourceUrl" maxlength="1024" />
+            </el-form-item>
+          </div>
+        </el-form>
+        <el-alert v-if="createNotice" class="mt8" :type="createNotice.type" :closable="false"
+          show-icon :title="createNotice.text" />
+        <div class="actions">
+          <el-button type="primary" :loading="creating" @click="submitCreate">
+            {{ creating ? '保存中…' : '保存职位' }}
+          </el-button>
+          <el-button :disabled="creating" @click="resetCreateForm">清空</el-button>
+        </div>
+      </el-card>
+
+      <!-- 详情 / 编辑 -->
+      <el-card v-if="selected" shadow="never" class="page-card" v-loading="detailLoading">
+        <template #header>
+          <div class="card-head">
+            <span>
+              {{ selected.title }}
+              <el-tag size="small" :type="statusTagType(selected.lifecycleStatus)">
+                {{ statusLabel(selected.lifecycleStatus) }}
+              </el-tag>
+            </span>
+            <el-button size="small" plain @click="openJob(selected.id)">重新加载</el-button>
+            <!-- E.11：完整详情页（含最近匹配与"生成求职材料"入口） -->
+            <el-button size="small" type="primary" plain
+              @click="router.push(`/jobs/${selected.id}`)">打开详情页（含匹配）</el-button>
+          </div>
+        </template>
+
+        <el-alert v-if="detailError" type="error" :closable="false" show-icon :title="detailError" />
+
+        <div class="meta">
+          <span>公司：{{ selected.company }}</span>
+          <span>地点：{{ selected.location ?? '—' }}</span>
+          <span>来源：{{ selected.sourcePlatform }}<template v-if="selected.sourceUrl">（{{ selected.sourceUrl }}）</template></span>
+          <span>创建：{{ selected.createdAt }}</span>
+        </div>
+
+        <el-form label-position="top">
+          <div class="grid-2">
+            <el-form-item label="职位名称（必填）">
+              <el-input v-model="editForm.title" maxlength="255" show-word-limit />
+            </el-form-item>
+            <el-form-item label="公司名称（必填）">
+              <el-input v-model="editForm.company" maxlength="255" show-word-limit />
+            </el-form-item>
+          </div>
+          <div class="grid-2">
+            <el-form-item label="工作地点">
+              <el-input v-model="editForm.location" maxlength="255" />
+            </el-form-item>
+            <el-form-item label="薪资（文本）">
+              <el-input v-model="editForm.salaryText" maxlength="255" />
+            </el-form-item>
+          </div>
+          <el-form-item label="原始职位描述（必填，≤200000 字符）">
+            <el-input v-model="editForm.jdText" type="textarea" :rows="12" maxlength="200000"
+              show-word-limit />
+          </el-form-item>
+          <div class="grid-2">
+            <el-form-item label="来源平台">
+              <el-input v-model="editForm.sourcePlatform" maxlength="32" />
+            </el-form-item>
+            <el-form-item label="来源链接">
+              <el-input v-model="editForm.sourceUrl" maxlength="1024" />
+            </el-form-item>
+          </div>
+          <el-form-item label="状态">
+            <el-select v-model="editForm.lifecycleStatus" class="status-select"
+              @change="(value: string) => changeStatus(value)">
+              <el-option v-for="item in STATUSES" :key="item.value" :label="item.label"
+                :value="item.value" />
+            </el-select>
+            <span class="hint-inline">状态修改会立即保存，并记录来源变更</span>
+          </el-form-item>
+        </el-form>
+
+        <el-alert v-if="saveNotice" class="mt8" :type="saveNotice.type" :closable="false"
+          show-icon :title="saveNotice.text" />
+
+        <div class="actions">
+          <el-button type="primary" :loading="saving" @click="saveEdits">
+            {{ saving ? '保存中…' : '保存修改' }}
+          </el-button>
+        </div>
+
+        <el-divider content-position="left">字段来源（provenance）</el-divider>
+        <el-table :data="selected.provenance" size="small" border>
+          <el-table-column prop="field" label="字段" width="140" />
+          <el-table-column label="来源" width="110">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.sourceType === 'user_edit' ? 'success' : 'warning'">
+                {{ sourceLabel(row.sourceType) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="sourceRef" label="来源引用" min-width="180" />
+          <el-table-column prop="versionNo" label="版本" width="70" />
+          <el-table-column prop="changedAt" label="变更时间" width="200" />
+        </el-table>
+        <p class="hint">
+          本页所有字段均由你输入（来源类型固定为“用户输入”）；系统不接入招聘平台，
+          不会把任何字段标记为平台验证结果。
+        </p>
+      </el-card>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.page-sub {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.page-card {
+  max-width: 960px;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.head-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* E.11：关键词搜索框（与状态筛选并排，窄屏换行） */
+.keyword-input {
+  width: 190px;
+}
+
+.status-select {
+  width: 140px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 4px 0 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.pager-text {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mt8 {
+  margin-top: 8px;
+}
+
+.hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.7;
+}
+
+.hint-inline {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+</style>

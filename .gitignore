@@ -1,0 +1,103 @@
+# ============================================================
+# JobPilot AI — 仓库根 .gitignore
+# 原则：真实密钥、虚拟环境、依赖目录、构建产物一律不入库
+# ============================================================
+
+# ---------- 环境变量与密钥（最高优先级） ----------
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.jks
+secrets/
+.config/secrets*
+
+# ---------- Node / 前端 ----------
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+coverage/
+
+# ---------- Java / Maven ----------
+target/
+build/
+!**/src/main/**/target/
+!**/src/test/**/target/
+*.class
+*.jar
+*.war
+*.ear
+.mvn/wrapper/maven-wrapper.jar
+.mvn/timing.properties
+hs_err_pid*
+replay_pid*
+
+# ---------- Python / AI 服务 ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+env/
+.python-version
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+build/*.egg
+
+# ---------- IDE / 编辑器 ----------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+!.vscode/extensions.json
+*.swp
+*.swo
+*~
+
+# ---------- 操作系统 ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 日志与临时文件 ----------
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+
+# ---------- 测试与本地数据 ----------
+.mysql-data/
+data/local/
+*.sqlite
+*.sqlite3
+*.db
+
+# ---------- Docker 本地覆盖 ----------
+docker-compose.override.yml
+docker-compose.local.yml
+
+# ---------- 本地备份（仅保留在磁盘，不入库） ----------
+/docs/adr/ADR-003-mysql-version.md.bak
+
+# 阶段备份与数据库 dump（E.7-C：含 SHA256SUMS 与 .sql.gz，绝不入库）
+backups/

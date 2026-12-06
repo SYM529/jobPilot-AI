@@ -1,0 +1,77 @@
+# ============================================================
+# JobPilot AI — 独立测试数据库编排（E.19-A-R / D-1 方案 B：实例级隔离）
+#
+# 为什么单独成文件而不写进 docker-compose.yml：
+#   1) `docker compose config` 会对**所有** service 做变量插值。若把带
+#      `${TEST_MYSQL_PASSWORD:?...}` 的服务放进默认文件，缺少测试凭据时
+#      默认栈连 `config` / `up` 都会失败——等于改变了默认开发流程。
+#   2) 独立 compose 项目（name: jobpilot-test）使 `-p` 隔离生效：
+#      `docker compose down`（默认项目）永远碰不到本项目的容器/卷/网络。
+#   3) 默认 docker-compose.yml 因此保持**字节级不变**（SHA-256 可证）。
+#
+# 与开发库的隔离边界（四项独立）：
+#   ① 实例：独立容器 jobpilot-mysql-test（不是 jobpilot-mysql）
+#   ② 数据卷：命名卷 jobpilot-mysql-test-data（不是 jobpilot-mysql-data）
+#   ③ 网络：jobpilot-test-net（不接入 jobpilot-net，默认栈无法解析到它）
+#   ④ 凭据：TEST_MYSQL_* 四个变量均无默认值（`:?` 缺失即失败，不静默降级）
+#
+# 使用方式（**E.19-B 授权后**方可执行，本阶段只做静态校验）：
+#   docker compose -f docker-compose.test.yml config        # 静态检查
+#   docker compose -f docker-compose.test.yml up -d         # 启动测试库
+#   docker compose -f docker-compose.test.yml down          # 停止，保留卷
+# 严禁：`down -v`、删除卷、删除库；严禁与 docker-compose.yml 用多个 -f 叠加
+#       （叠加会把两套栈混进同一项目命名空间，破坏隔离前提）。
+#
+# 端口约定：宿主 3308 → 容器 3306
+#   3306 = 本机 MySQL80（8.0，不得触碰）
+#   3307 = 开发库 jobpilot-mysql（不得用于测试写入）
+#   3308 = 本文件专用
+#
+# 首次启动时镜像会创建空的 TEST_MYSQL_DATABASE（默认 jobpilot_test）；
+# V1–V18 迁移、种子夹具加载、JDBC 测试执行均**不在本阶段**，属 E.19-B。
+# ============================================================
+name: jobpilot-test
+
+services:
+  mysql-test:
+    image: mysql:8.4.13
+    container_name: jobpilot-mysql-test
+    # 不得自动拉起：Docker Desktop 重启、宿主重启都不应让测试库自己起来
+    restart: "no"
+    command:
+      # ADR-003：UTC + utf8mb4，与开发库逐字一致，避免环境差异掩盖真实问题
+      - --default-time-zone=+00:00
+      - --character-set-server=utf8mb4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${TEST_MYSQL_ROOT_PASSWORD:?TEST_MYSQL_ROOT_PASSWORD is required for test-db}
+      MYSQL_DATABASE: ${TEST_MYSQL_DATABASE:-jobpilot_test}
+      MYSQL_USER: ${TEST_MYSQL_USER:?TEST_MYSQL_USER is required for test-db}
+      MYSQL_PASSWORD: ${TEST_MYSQL_PASSWORD:?TEST_MYSQL_PASSWORD is required for test-db}
+      TZ: UTC
+    ports:
+      - "${TEST_MYSQL_PORT:-3308}:3306"
+    volumes:
+      - test_mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - jobpilot-test-net
+
+networks:
+  jobpilot-test-net:
+    # 固定名：跨 `down/up` 复用同一网络，且与 jobpilot-net 无交集
+    name: jobpilot-test-net
+    driver: bridge
+
+volumes:
+  test_mysql_data:
+    # 固定名：便于审计与快照；与 jobpilot-mysql-data 完全独立
+    name: jobpilot-mysql-test-data

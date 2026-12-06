@@ -1,0 +1,608 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+
+import { ApiError } from '../api/errors'
+import { fetchHealth } from '../api/health'
+import type { HealthPayload } from '../api/types'
+import { useAppStore } from '../stores/app'
+import { listResumes } from '../api/resumes'
+import { listClaims } from '../api/claims'
+import { listJobs, type JobSummary } from '../api/jobs'
+import { listMatches, type MatchSummary } from '../api/matches'
+import { getDashboardSummary, highMatchRuleLabels, type DashboardSummary } from '../api/dashboard'
+import { useAuthStore } from '../stores/auth'
+
+/**
+ * 工作台（E.5-A）：核心业务闭环的入口。
+ *
+ * 四个数字全部来自真实 API（分页 total），不加载全量数据、不展示假数据；
+ * 后端不可用时各卡片独立显示"暂不可用"，不互相拖垮。
+ */
+const appStore = useAppStore()
+const router = useRouter()
+const authStore = useAuthStore()
+
+const loading = ref(false)
+const health = ref<HealthPayload | null>(null)
+const errorText = ref<string | null>(null)
+
+const counts = ref({
+  resumes: null as number | null,
+  claims: null as number | null,
+  pendingClaims: null as number | null,
+  jobs: null as number | null,
+  matches: null as number | null
+})
+
+/** E.11 / E11-1：职位工作台概览（独立加载，单个失败不拖垮整页）。 */
+const dashboard = ref<DashboardSummary | null>(null)
+const dashboardError = ref<string | null>(null)
+const recentJobs = ref<JobSummary[]>([])
+const recentJobsError = ref<string | null>(null)
+const recentMatches = ref<MatchSummary[]>([])
+const recentMatchesError = ref<string | null>(null)
+
+/** 高匹配口径说明（来自后端口径标识，前端不硬编码业务规则）。 */
+const highMatchRuleText = computed(() =>
+  dashboard.value === null
+    ? ''
+    : (highMatchRuleLabels[dashboard.value.highMatchRule] ?? dashboard.value.highMatchRule)
+)
+
+/** 有匹配结果的职位占职位总数的比例说明（仅做展示文案，不重算业务指标）。 */
+const matchedCoverageText = computed(() => {
+  if (dashboard.value === null || dashboard.value.jobTotal === 0) return ''
+  return `${dashboard.value.jobMatched} / ${dashboard.value.jobTotal}`
+})
+
+const isLoggedIn = computed(() => authStore.authenticated)
+
+const workflowCards = computed(() => [
+  {
+    path: '/resumes',
+    label: '我的简历',
+    count: counts.value.resumes,
+    desc: '上传 PDF/DOCX，查看解析文本与版本历史'
+  },
+  {
+    path: '/claims',
+    label: '我的事实库',
+    count: counts.value.claims,
+    badge:
+      counts.value.pendingClaims !== null && counts.value.pendingClaims > 0
+        ? `${counts.value.pendingClaims} 条待确认`
+        : null,
+    desc: '确认过的事实才会进入匹配；AI 抽取的内容需要你人工确认'
+  },
+  {
+    path: '/jobs',
+    label: '我的职位',
+    count: counts.value.jobs,
+    desc: '粘贴完整职位描述，保存职位信息与来源'
+  },
+  {
+    path: '/matches',
+    label: '我的匹配结果',
+    count: counts.value.matches,
+    desc: '选择简历版本与职位，得到有证据、有解释的匹配报告'
+  },
+  {
+    path: '/materials',
+    label: '求职材料',
+    count: null,
+    desc: '查看材料版本、事实引用与审批状态；数量请在材料工作区查看，不自动投递'
+  },
+  {
+    path: '/applications',
+    label: '申请跟踪',
+    count: null,
+    desc: '用户自述投递与进展、申请活动时间线；数量请在申请列表查看'
+  }
+])
+
+async function loadWorkspace(): Promise<void> {
+  loading.value = true
+  errorText.value = null
+  // 各请求独立失败：一张卡片不可用不影响其它卡片
+  const tasks: Array<Promise<void>> = [
+    listResumes()
+      .then((items) => {
+        counts.value.resumes = items.length
+      })
+      .catch(() => {
+        counts.value.resumes = null
+      }),
+    listClaims({ page: 1, pageSize: 1 })
+      .then((result) => {
+        counts.value.claims = result.total
+      })
+      .catch(() => {
+        counts.value.claims = null
+      }),
+    listClaims({ page: 1, pageSize: 1, status: 'needs_review' })
+      .then((result) => {
+        counts.value.pendingClaims = result.total
+      })
+      .catch(() => {
+        counts.value.pendingClaims = null
+      }),
+    listJobs({ page: 1, pageSize: 1 })
+      .then((result) => {
+        counts.value.jobs = result.total
+      })
+      .catch(() => {
+        counts.value.jobs = null
+      }),
+    listMatches({ page: 1, pageSize: 1 })
+      .then((result) => {
+        counts.value.matches = result.total
+      })
+      .catch(() => {
+        counts.value.matches = null
+      }),
+    fetchHealth()
+      .then((envelope) => {
+        health.value = envelope.data
+        appStore.recordRequestId(envelope.requestId)
+      })
+      .catch(() => {
+        health.value = null
+      }),
+    // E.11：工作台计数（独立失败，不影响其它卡片）
+    getDashboardSummary()
+      .then((summary) => {
+        dashboard.value = summary
+        dashboardError.value = null
+      })
+      .catch(() => {
+        dashboard.value = null
+        dashboardError.value = '工作台统计暂不可用'
+      }),
+    // 最近更新的职位（复用既有分页接口，只取 5 条）
+    listJobs({ page: 1, pageSize: 5, sort: 'updatedAt,desc' })
+      .then((result) => {
+        recentJobs.value = result.items
+        recentJobsError.value = null
+      })
+      .catch(() => {
+        recentJobs.value = []
+        recentJobsError.value = '最近职位暂不可用'
+      }),
+    // 最近的匹配结果
+    listMatches({ page: 1, pageSize: 5 })
+      .then((result) => {
+        recentMatches.value = result.items
+        recentMatchesError.value = null
+      })
+      .catch(() => {
+        recentMatches.value = []
+        recentMatchesError.value = '最近匹配暂不可用'
+      })
+  ]
+  try {
+    await Promise.all(tasks)
+    if (health.value === null) {
+      errorText.value = '后端暂时不可达：业务数据无法加载。这不是"你没有数据"。'
+      appStore.clearError()
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(() => {
+  if (isLoggedIn.value) {
+    void loadWorkspace()
+  }
+})
+</script>
+
+<template>
+  <section class="page">
+    <header class="page-head">
+      <h1 class="page-title">JobPilot AI 工作台</h1>
+      <p class="page-sub">
+        简历 → 确认事实 → 职位 → 匹配 → 审查报告。所有数字来自服务端真实统计。
+      </p>
+    </header>
+
+    <el-alert
+      v-if="!isLoggedIn"
+      type="info"
+      :closable="false"
+      show-icon
+      title="请先登录后再使用工作台。"
+    >
+      <el-button size="small" type="primary" class="login-btn" @click="router.push('/login')">
+        前往登录
+      </el-button>
+    </el-alert>
+
+    <template v-else>
+      <div class="flow-grid" v-loading="loading">
+        <el-card
+          v-for="card in workflowCards"
+          :key="card.path"
+          shadow="hover"
+          class="flow-card"
+          @click="router.push(card.path)"
+        >
+          <div class="flow-card-body">
+            <div class="flow-count">
+              <span v-if="card.count === null" class="flow-na">—</span>
+              <span v-else class="flow-number">{{ card.count }}</span>
+            </div>
+            <div class="flow-meta">
+              <span class="flow-label">{{ card.label }}</span>
+              <el-tag v-if="card.badge" size="small" type="warning">{{ card.badge }}</el-tag>
+              <p class="flow-desc">{{ card.desc }}</p>
+            </div>
+          </div>
+        </el-card>
+      </div>
+
+      <!-- E.11 / E11-1：职位工作台概览 -->
+      <el-card shadow="never" class="page-card">
+        <template #header>
+          <div class="card-head">
+            <span>职位概览</span>
+            <el-button size="small" @click="router.push('/jobs')">进入职位中心</el-button>
+          </div>
+        </template>
+
+        <el-alert v-if="dashboardError" type="warning" :closable="false" show-icon
+          :title="dashboardError" description="数字无法获取时不显示猜测值；可点击右上角刷新重试。" />
+
+        <div v-else class="stat-grid">
+          <div class="stat stat-clickable" role="button" tabindex="0" title="打开职位管理"
+            @click="router.push('/jobs')" @keydown.enter="router.push('/jobs')">
+            <div class="stat-number">{{ dashboard?.jobTotal ?? '—' }}</div>
+            <div class="stat-label">职位总数</div>
+            <div class="stat-note">不含已删除</div>
+          </div>
+          <div class="stat stat-clickable" role="button" tabindex="0" title="打开职位管理"
+            @click="router.push('/jobs')" @keydown.enter="router.push('/jobs')">
+            <div class="stat-number">{{ dashboard?.jobActive ?? '—' }}</div>
+            <div class="stat-label">进行中</div>
+            <div class="stat-note">状态 active</div>
+          </div>
+          <div class="stat stat-clickable" role="button" tabindex="0" title="打开职位匹配"
+            @click="router.push('/matches')" @keydown.enter="router.push('/matches')">
+            <div class="stat-number">{{ dashboard?.jobMatched ?? '—' }}</div>
+            <div class="stat-label">已有匹配结果</div>
+            <div class="stat-note">
+              {{ matchedCoverageText ? `覆盖 ${matchedCoverageText} 个职位` : '去重后的职位数' }}
+            </div>
+          </div>
+          <div class="stat stat-clickable" role="button" tabindex="0" title="打开职位匹配"
+            @click="router.push('/matches')" @keydown.enter="router.push('/matches')">
+            <div class="stat-number">{{ dashboard?.jobHighMatch ?? '—' }}</div>
+            <div class="stat-label">高匹配职位</div>
+            <div class="stat-note">{{ highMatchRuleText || '口径由后端定义' }}</div>
+          </div>
+          <div class="stat stat-clickable" role="button" tabindex="0" title="打开申请跟踪"
+            @click="router.push('/applications')" @keydown.enter="router.push('/applications')">
+            <div class="stat-number">{{ dashboard?.applicationDraft ?? '—' }}</div>
+            <div class="stat-label">待处理材料</div>
+            <div class="stat-note">草稿状态的申请</div>
+          </div>
+        </div>
+
+        <el-alert class="mt8" type="info" :closable="false" show-icon
+          title="“待查看职位”暂无统计口径"
+          description="正式数据模型未记录“是否已查看过职位”，因此这里不显示该数字（不猜测、不伪造）。" />
+
+        <div class="recent-grid mt12">
+          <div>
+            <div class="recent-head">
+              <span>最近更新的职位</span>
+              <el-button link type="primary" size="small" @click="router.push('/jobs')">全部</el-button>
+            </div>
+            <el-alert v-if="recentJobsError" type="warning" :closable="false" show-icon
+              :title="recentJobsError" />
+            <el-empty v-else-if="recentJobs.length === 0" description="还没有职位，去职位中心粘贴一份 JD"
+              :image-size="60" />
+            <ul v-else class="recent-list">
+              <li v-for="job in recentJobs" :key="job.id" @click="router.push(`/jobs/${job.id}`)">
+                <span class="recent-title">{{ job.title }}</span>
+                <span class="recent-meta">{{ job.company }} · {{ job.location ?? '地点未填' }}</span>
+                <span class="recent-time">{{ job.updatedAt }}</span>
+              </li>
+            </ul>
+          </div>
+          <div>
+            <div class="recent-head">
+              <span>最近的匹配结果</span>
+              <el-button link type="primary" size="small" @click="router.push('/matches')">全部</el-button>
+            </div>
+            <el-alert v-if="recentMatchesError" type="warning" :closable="false" show-icon
+              :title="recentMatchesError" />
+            <el-empty v-else-if="recentMatches.length === 0" description="还没有匹配结果，去匹配页发起一次"
+              :image-size="60" />
+            <ul v-else class="recent-list">
+              <li v-for="match in recentMatches" :key="match.id"
+                :title="'打开职位 #' + match.jobId + ' 的详情（查看对应匹配报告请到匹配页）'"
+                @click="router.push(`/jobs/${match.jobId}`)">
+                <span class="recent-title">职位 #{{ match.jobId }} · 匹配报告</span>
+                <span class="recent-meta">
+                  分数 {{ match.scoreTotal ?? '—' }} · {{ match.verdict }}
+                </span>
+                <span class="recent-time">{{ match.createdAt }}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </el-card>
+
+      <el-card shadow="never" class="page-card">
+        <template #header>
+          <div class="card-head">
+            <span>核心工作流</span>
+            <el-button size="small" :loading="loading" @click="loadWorkspace">刷新</el-button>
+          </div>
+        </template>
+        <ol class="flow-steps">
+          <li>
+            <b>上传简历</b>：PDF/DOCX → 服务端解析 → 得到可编辑的文本版本（/resumes）。
+          </li>
+          <li>
+            <b>建立并确认事实</b>：在事实库手动添加自己的事实并确认
+            （/claims）；只有<b>你确认过</b>的事实才会进入匹配。
+          </li>
+          <li><b>添加职位</b>：粘贴完整职位描述（/jobs），来源信息自动留痕。</li>
+          <li>
+            <b>发起匹配</b>：选择简历版本与职位（/matches），
+            得到分数 + 覆盖率 + 逐条证据的报告。
+          </li>
+          <li><b>审查报告</b>：核对每条结论的简历原文锚点与陈述证据。</li>
+          <li>
+            <b>准备与审批材料</b>：从匹配结果进入申请材料（/materials），
+            选择职位与材料类型生成草稿，核对事实引用后由你本人发起人工审批。
+            <b>材料批准不等于已投递</b>。
+          </li>
+          <li>
+            <b>自行完成外部投递</b>：本系统不登录招聘平台、不自动投递、不发送招聘消息；
+            请你在平台自行完成投递，再回到申请跟踪工作区手动记录（用户自述，未经平台验证）。
+          </li>
+          <li>
+            <b>跟踪申请进展</b>：在 /applications 查看申请状态、审批记录与活动时间线，
+            记录投递结果与后续进展；来源始终区分用户自述与平台验证。
+          </li>
+        </ol>
+        <p class="hint">
+          说明：简历事实抽取已接入<b>确定性规则基线</b>（/resumes → 版本行"抽取事实"）；
+          真实 AI 大模型抽取为 NOT_CONFIGURED（未获模型授权前不调用外部模型）。
+          抽取出的候选只有你逐条确认后才会参与匹配，每条事实都能追溯到简历原文与确认记录。
+        </p>
+      </el-card>
+
+      <el-card shadow="never" class="page-card">
+        <template #header>
+          <div class="card-head">
+            <span>后端连通性</span>
+          </div>
+        </template>
+        <el-descriptions v-if="health" :column="1" border size="small">
+          <el-descriptions-item label="状态">{{ health.status }}</el-descriptions-item>
+          <el-descriptions-item label="服务名">{{ health.service }}</el-descriptions-item>
+          <el-descriptions-item label="服务端时间（UTC）">{{ health.time }}</el-descriptions-item>
+        </el-descriptions>
+        <el-alert
+          v-else-if="errorText"
+          type="error"
+          :closable="false"
+          show-icon
+          title="无法获取后端状态"
+          :description="errorText"
+        />
+        <p v-else class="hint">加载中…</p>
+      </el-card>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 22px;
+}
+
+.page-sub {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.page-card {
+  max-width: 820px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+
+.flow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.flow-card {
+  cursor: pointer;
+}
+
+.flow-card-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.flow-count {
+  min-width: 56px;
+  text-align: center;
+}
+
+.flow-number {
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.flow-na {
+  color: var(--el-text-color-secondary);
+  font-size: 18px;
+}
+
+.flow-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.flow-label {
+  font-weight: 600;
+}
+
+.flow-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.5;
+}
+
+.flow-steps {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 2;
+  font-size: 13px;
+}
+
+.login-btn {
+  margin-top: 8px;
+}
+
+/* E.11 / E11-1：职位概览 */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  padding: 10px 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+
+.stat-clickable {
+  cursor: pointer;
+}
+
+.stat-clickable:hover,
+.stat-clickable:focus-visible {
+  border-color: var(--el-color-primary);
+  background: var(--el-fill-color-light);
+  outline: none;
+}
+
+.stat-number {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.stat-label {
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.stat-note {
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+.mt8 {
+  margin-top: 8px;
+}
+
+.mt12 {
+  margin-top: 12px;
+}
+
+.recent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.recent-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-list li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.recent-list li:hover {
+  background: var(--el-fill-color-light);
+}
+
+.recent-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.recent-meta {
+  grid-column: 1;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.recent-time {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+</style>

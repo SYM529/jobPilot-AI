@@ -1,0 +1,135 @@
+# ============================================================
+# JobPilot AI — 本地开发编排（E.0-C）
+# 说明：
+#   1) 本文件仅用于本地开发；不含生产域名、HTTPS、密钥。
+#   2) MySQL 8.4.13 按 ADR-003：UTC 时区 + utf8mb4，不覆盖 InnoDB 默认参数。
+#   3) 宿主机 3307 → 容器 3306（避开本机 MySQL80 占用的 3306）；
+#      容器间一律用服务名 `mysql` + 容器端口 3306，不使用宿主机 3307。
+#   4) server / ai 的 Dockerfile 尚未创建（属后续阶段范围），
+#      本阶段仅做 `docker compose config` 静态校验，不执行 up。
+# ============================================================
+name: jobpilot
+
+services:
+  mysql:
+    image: mysql:8.4.13
+    container_name: jobpilot-mysql
+    restart: unless-stopped
+    command:
+      # ADR-003：服务器时区固定 UTC（+00:00），不得依赖镜像默认或宿主时区
+      - --default-time-zone=+00:00
+      # ADR-003：默认字符集 utf8mb4（不新增 sql_mode 约束、不覆盖 InnoDB 参数）
+      - --character-set-server=utf8mb4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: UTC
+    ports:
+      # 宿主机 3307 → 容器 3306；仅本地调试用，服务间不得使用该端口
+      - "${MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - jobpilot-net
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: jobpilot-server
+    restart: unless-stopped
+    stop_grace_period: 40s
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # 数据库寻址一律用服务名 + 容器端口（不得写 localhost:3307）
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE}
+      DB_USER: ${MYSQL_USER}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: UTC
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+    healthcheck:
+      # 容器内仅做端口可达性探测；业务健康由 /actuator/health 承担
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+      start_period: 40s
+    networks:
+      - jobpilot-net
+
+  ai:
+    build:
+      context: ./ai
+      dockerfile: Dockerfile
+    container_name: jobpilot-ai
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${MYSQL_DATABASE}
+      TZ: UTC
+    ports:
+      - "${AI_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import socket;socket.create_connection(('127.0.0.1',8000),2).close()\"",
+        ]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+    networks:
+      - jobpilot-net
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: jobpilot-nginx
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_started
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+    volumes:
+      # 只读挂载配置与前端构建产物（web/dist 由 `npm run build` 生成）
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web/dist:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - jobpilot-net
+
+networks:
+  jobpilot-net:
+    name: jobpilot-net
+    driver: bridge
+
+volumes:
+  mysql_data:
+    name: jobpilot-mysql-data

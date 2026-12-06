@@ -1,0 +1,137 @@
+package com.jobpilot.job.web;
+
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.jobpilot.common.api.ApiErrorCode;
+import com.jobpilot.common.api.ApiResponse;
+import com.jobpilot.common.exception.BusinessException;
+import com.jobpilot.common.web.RequestIdFilter;
+import com.jobpilot.job.domain.JobLifecycleStatus;
+import com.jobpilot.job.service.JobService;
+import com.jobpilot.user.service.CurrentUserProvider;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+
+/**
+ * 职位端点（E.3-B）。
+ *
+ * <ul>
+ *   <li>{@code POST /api/v1/jobs} → 201 详情；</li>
+ *   <li>{@code GET /api/v1/jobs?page&amp;pageSize&amp;sort&amp;status} → 分页列表；</li>
+ *   <li>{@code GET /api/v1/jobs/{jobId}} → 详情（含原始 JD 与字段来源）；</li>
+ *   <li>{@code PUT /api/v1/jobs/{jobId}} → 整体更新；</li>
+ *   <li>{@code PUT /api/v1/jobs/{jobId}/status} → 仅更新生命周期状态。</li>
+ * </ul>
+ *
+ * <p><b>安全</b>：全部端点受认证守卫保护（拦截器清单登记）；userId 只来自
+ * {@link CurrentUserProvider}；请求体无 userId 通道；越权/不存在统一 404 40405。
+ */
+@RestController
+@RequestMapping("/api/v1/jobs")
+public class JobController {
+
+    private final JobService jobService;
+
+    private final CurrentUserProvider currentUserProvider;
+
+    public JobController(JobService jobService, CurrentUserProvider currentUserProvider) {
+        this.jobService = jobService;
+        this.currentUserProvider = currentUserProvider;
+    }
+
+    /** 新建职位。 */
+    @PostMapping
+    public ResponseEntity<ApiResponse<JobDtos.Detail>> create(
+            @Valid @RequestBody CreateJobRequest request, HttpServletRequest httpRequest) {
+        long userId = currentUserProvider.requireCurrentUserId();
+        JobService.JobDetail detail = jobService.create(userId,
+                new JobService.CreateJobCommand(
+                        request.title(), request.company(), request.location(),
+                        request.salaryText(), request.jdText(),
+                        request.sourcePlatform(), request.sourceUrl()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                ApiResponse.ok(JobDtos.Detail.from(detail.job(), detail.provenance()),
+                        RequestIdFilter.currentRequestId(httpRequest)));
+    }
+
+    /** 分页列表（默认 createdAt,desc；status 可选过滤；keyword 检索职位名/公司名）。 */
+    @GetMapping
+    public ApiResponse<JobDtos.Page> list(
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int pageSize,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword,
+            HttpServletRequest httpRequest) {
+        long userId = currentUserProvider.requireCurrentUserId();
+        JobService.JobPage result = jobService.list(userId, status, page, pageSize, sort, keyword);
+        List<JobDtos.Summary> items = result.items().stream().map(JobDtos.Summary::from).toList();
+        return ApiResponse.ok(
+                new JobDtos.Page(items, result.page(), result.pageSize(),
+                        result.total(), result.totalPages()),
+                RequestIdFilter.currentRequestId(httpRequest));
+    }
+
+    /** 详情。 */
+    @GetMapping("/{jobId}")
+    public ApiResponse<JobDtos.Detail> detail(
+            @PathVariable long jobId, HttpServletRequest httpRequest) {
+        long userId = currentUserProvider.requireCurrentUserId();
+        JobService.JobDetail detail = jobService.detail(userId, jobId);
+        return ApiResponse.ok(JobDtos.Detail.from(detail.job(), detail.provenance()),
+                RequestIdFilter.currentRequestId(httpRequest));
+    }
+
+    /** 整体更新。 */
+    @PutMapping("/{jobId}")
+    public ApiResponse<JobDtos.Detail> update(
+            @PathVariable long jobId,
+            @Valid @RequestBody UpdateJobRequest request,
+            HttpServletRequest httpRequest) {
+        long userId = currentUserProvider.requireCurrentUserId();
+        JobLifecycleStatus status = request.lifecycleStatus() == null
+                ? null
+                : parseStatus(request.lifecycleStatus());
+        JobService.JobDetail detail = jobService.update(userId, jobId,
+                new JobService.UpdateJobCommand(
+                        request.title(), request.company(), request.location(),
+                        request.salaryText(), request.jdText(), request.sourcePlatform(),
+                        request.sourceUrl(), status));
+        return ApiResponse.ok(JobDtos.Detail.from(detail.job(), detail.provenance()),
+                RequestIdFilter.currentRequestId(httpRequest));
+    }
+
+    /** 仅更新状态。 */
+    @PutMapping("/{jobId}/status")
+    public ApiResponse<JobDtos.Detail> updateStatus(
+            @PathVariable long jobId,
+            @Valid @RequestBody UpdateJobStatusRequest request,
+            HttpServletRequest httpRequest) {
+        long userId = currentUserProvider.requireCurrentUserId();
+        JobService.JobDetail detail =
+                jobService.updateStatus(userId, jobId, parseStatus(request.status()));
+        return ApiResponse.ok(JobDtos.Detail.from(detail.job(), detail.provenance()),
+                RequestIdFilter.currentRequestId(httpRequest));
+    }
+
+    private static JobLifecycleStatus parseStatus(String value) {
+        try {
+            return JobLifecycleStatus.fromDbValue(value.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT,
+                    "status 取值必须是 active / closed / unknown");
+        }
+    }
+}

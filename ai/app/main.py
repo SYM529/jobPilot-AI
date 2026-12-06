@@ -1,0 +1,39 @@
+"""FastAPI 应用入口（E.2-A3）。
+
+结构约定：
+- 业务路由统一挂在 `/api/v1`（由 `app.api.router.api_router` 提供）；
+- 既有 `/health` 保留，字段与语义不变（status/service/env）；
+- 全局错误处理器在此安装，保证错误结构稳定。
+
+**不实现**简历解析、事实核验、岗位匹配与内容生成；这些能力在
+`/api/v1/capabilities` 中显式标记为未实现。
+"""
+
+from fastapi import FastAPI
+
+from app.api.router import api_router
+from app.core.config import settings
+from app.core.errors import install_error_handlers
+from app.schemas.health import LegacyHealthResponse
+from app.services.health_service import legacy_health
+
+app = FastAPI(
+    title=settings.app_name,
+    version="0.0.0",
+    description=(
+        "JobPilot AI service（E.2-A 基础设施）。"
+        "仅提供健康检查与能力清单；业务能力尚未实现。"
+    ),
+)
+
+install_error_handlers(app)
+app.include_router(api_router)
+
+
+@app.get("/health", tags=["ops"], response_model=LegacyHealthResponse)
+def health() -> LegacyHealthResponse:
+    """存活探针：仅反映进程可用，不代表依赖就绪。
+
+    保留既有路径与字段（status/service/env）以免破坏已有探活配置。
+    """
+    return legacy_health()

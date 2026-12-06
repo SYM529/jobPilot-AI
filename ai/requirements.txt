@@ -1,0 +1,8 @@
+# JobPilot AI 服务依赖（E.0 骨架）
+# 原则：直接依赖精确锁定；完整传递依赖见 requirements.lock（pip freeze 生成）
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+pydantic-settings==2.16.3
+# E.3-A1 U-1 正式裁决：PDF 文本提取（BSD-3-Clause，requires-python >=3.10，纯 Python 无系统依赖）
+pypdf==7.2.0

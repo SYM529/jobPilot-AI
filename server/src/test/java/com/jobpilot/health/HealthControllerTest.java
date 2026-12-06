@@ -1,0 +1,136 @@
+package com.jobpilot.health;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+/**
+ * 健康检查与统一响应结构测试（E.2-A1）。
+ *
+ * <p><b>为什么用切片测试</b>：{@code @WebMvcTest} 只装配 Web 层，不创建数据源、
+ * 不执行 {@code ApplicationRunner}，因此**不连接 MySQL**、不依赖 Docker 与外部网络。
+ * 这满足"测试不得依赖 MySQL、Docker 或外部网络"的约束，也避免把
+ * {@code DatabaseVersionGuard} 的启动期连库行为误当作 Web 层缺陷。
+ */
+@WebMvcTest(controllers = HealthController.class)
+class HealthControllerTest {
+
+    /** 合法请求 ID 形态：UUID。 */
+    private static final String UUID_PATTERN =
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    @DisplayName("GET /api/v1/health：返回统一成功结构，code=0 且 data.status=UP")
+    void health_returnsUnifiedSuccessStructure() throws Exception {
+        mockMvc.perform(get("/api/v1/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.message").value("OK"))
+                .andExpect(jsonPath("$.data.status").value("UP"))
+                .andExpect(jsonPath("$.data.service").value("jobpilot-server"))
+                // UTC ISO-8601：以 Z 结尾，不随宿主时区漂移
+                .andExpect(jsonPath("$.data.time").value(matchesPattern(".*Z$")))
+                .andExpect(jsonPath("$.timestamp").value(matchesPattern(".*Z$")))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("请求 ID：客户端合法值被采用，并在响应头与响应体保持一致")
+    void requestId_validClientValueIsEchoed() throws Exception {
+        String clientRequestId = "req-abc-123";
+
+        MvcResult result = mockMvc.perform(
+                        get("/api/v1/health").header("X-Request-Id", clientRequestId))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Request-Id", clientRequestId))
+                .andExpect(jsonPath("$.requestId").value(clientRequestId))
+                .andReturn();
+
+        assertThat(result.getResponse().getContentAsString()).contains(clientRequestId);
+    }
+
+    @Test
+    @DisplayName("请求 ID：缺失时由服务端生成 UUID，且响应头与响应体一致")
+    void requestId_generatedWhenMissing() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/v1/health"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Request-Id", matchesPattern(UUID_PATTERN)))
+                .andReturn();
+
+        String generated = result.getResponse().getHeader("X-Request-Id");
+        assertThat(generated).matches(UUID_PATTERN);
+        assertThat(result.getResponse().getContentAsString()).contains(generated);
+    }
+
+    @Test
+    @DisplayName("请求 ID：超长值（65 字符）被拒绝，改由服务端生成")
+    void requestId_generatedWhenTooLong() throws Exception {
+        String tooLong = "a".repeat(65);
+
+        MvcResult result = mockMvc.perform(
+                        get("/api/v1/health").header("X-Request-Id", tooLong))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Request-Id", matchesPattern(UUID_PATTERN)))
+                .andReturn();
+
+        assertThat(result.getResponse().getHeader("X-Request-Id")).isNotEqualTo(tooLong);
+    }
+
+    @Test
+    @DisplayName("请求 ID：含空白/非法字符时被拒绝，改由服务端生成")
+    void requestId_generatedWhenIllegalCharacters() throws Exception {
+        String illegal = "bad id!";
+
+        MvcResult result = mockMvc.perform(
+                        get("/api/v1/health").header("X-Request-Id", illegal))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Request-Id", matchesPattern(UUID_PATTERN)))
+                .andReturn();
+
+        assertThat(result.getResponse().getHeader("X-Request-Id")).isNotEqualTo(illegal);
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/ready：不虚报 READY，明确返回 501 与 NOT_IMPLEMENTED")
+    void ready_isExplicitlyNotImplemented() throws Exception {
+        mockMvc.perform(get("/api/v1/ready"))
+                .andExpect(status().isNotImplemented())
+                .andExpect(jsonPath("$.code").value(50101))
+                .andExpect(jsonPath("$.message").value(matchesPattern(".*尚未实现.*")))
+                .andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+
+    @Test
+    @DisplayName("未知路由：返回统一结构的 404，而非空响应体")
+    void unknownRoute_returnsUnified404() throws Exception {
+        mockMvc.perform(get("/api/v1/definitely-not-a-route"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40401))
+                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.timestamp").value(matchesPattern(".*Z$")));
+    }
+
+    @Test
+    @DisplayName("错误的 HTTP 方法：返回统一结构的 405")
+    void wrongMethod_returnsUnified405() throws Exception {
+        mockMvc.perform(post("/api/v1/health"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value(40501))
+                .andExpect(jsonPath("$.requestId").isNotEmpty());
+    }
+}

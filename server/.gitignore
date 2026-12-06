@@ -1,0 +1,3 @@
+# 简历原件本地存储目录（E.3-A 默认 app.resume.storage-root=var/resumes）
+# 简历是敏感个人数据：绝不入库、绝不提交。
+var/

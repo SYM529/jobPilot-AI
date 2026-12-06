@@ -1,0 +1,32 @@
+# server 构建上下文排除规则（E.0-E）
+# 注意：不得整体排除 target/，否则 COPY target/*.jar 会因父目录被排除而失败。
+# 单阶段方案唯一需要的产物是 target/jobpilot-server-0.0.1-SNAPSHOT.jar。
+
+# IDE
+.idea
+.vscode
+*.iml
+
+# target 中间产物（逐项排除，保留目标 JAR）
+target/classes
+target/test-classes
+target/generated-sources
+target/generated-test-sources
+target/maven-status
+target/maven-archiver
+target/surefire-reports
+target/*.jar.original
+
+# 日志 / 临时文件
+*.log
+logs/
+tmp/
+temp/
+
+# 本地环境与凭据（当前 server/ 内无命中，属防御性规则）
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks

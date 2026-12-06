@@ -1,0 +1,350 @@
+package com.jobpilot.application.service;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import org.springframework.transaction.annotation.Transactional;
+
+import com.jobpilot.application.domain.Application;
+import com.jobpilot.application.domain.ApplicationVersion;
+import com.jobpilot.application.domain.ApplicationVersionCause;
+import com.jobpilot.application.domain.ApplicationVersionKind;
+import com.jobpilot.application.domain.GenerationClaimRef;
+import com.jobpilot.application.domain.GenerationClaimRefRole;
+import com.jobpilot.application.repository.ApplicationMaterialRepository;
+import com.jobpilot.application.repository.ApplicationRepository;
+import com.jobpilot.claim.domain.ClaimEvidence;
+import com.jobpilot.claim.domain.EvidenceType;
+import com.jobpilot.claim.service.ClaimService;
+import com.jobpilot.common.api.ApiErrorCode;
+import com.jobpilot.common.exception.BusinessException;
+import com.jobpilot.job.domain.Job;
+import com.jobpilot.job.repository.JobRepository;
+import com.jobpilot.match.repository.JobMatchRepository;
+import com.jobpilot.resume.domain.ResumeVersion;
+import com.jobpilot.resume.repository.ResumeVersionRepository;
+
+/**
+ * 申请材料生成服务（E.6-B1-b 结构化契约；D6/D8 已批准）。
+ *
+ * <h2>编排顺序（失败零半成品）</h2>
+ * <ol>
+ *   <li>加载申请（404 40409）→ 职位（40405）→ 绑定简历版本（40404，可空）；
+ *       全部经租户归属校验，userId 只来自认证上下文；</li>
+ *   <li>可选匹配：必须属于当前用户且 jobId / resumeVersionId 与申请一致
+ *       （40406 / 42201——复用创建语义；缺失按 E.6-B0 降级为无要求上下文）；</li>
+ *   <li>{@code claimService.factsForGeneration} 取可用事实
+ *       （D-1/D-2/pending 全部由既有准入代码裁决，本类不另写过滤）；</li>
+ *   <li><b>D6</b>：查询成功但事实为空 → 422 42207，不创建任何版本/引用；
+ *       内部异常（证据校验失败、数据库异常）<b>失败关闭</b>传播原始异常，
+ *       绝不伪装成"没有可用事实"；</li>
+ *   <li>简历摘录证据逐字锚点校验（与简历版本正文比对；失败 → 500 50001
+ *       数据完整性失败关闭）；</li>
+ *   <li><b>结构化选择</b>：生成器只返回 Claim ID 有序集合
+ *       （{@code Selection}，无文本通道）；服务端校验非空、无重复、
+ *       每个 ID ∈ 服务端分配集合（未知/跨用户/重复 → 500 50001 fail-closed）；</li>
+ *   <li><b>服务端组装</b>：事实文本由服务端从 Claim 原文构造，content 由
+ *       {@code MaterialContentAssembler} 固定骨架确定性组装——生成器
+ *       无正文输出通道（E.6-B1-a2 自由文本缺口结构性消除）；</li>
+ *   <li>创建不可变版本（generator=generation:local-template-v1）；</li>
+ *   <li>引用快照从组装结果的 statedClaimIds 构造、一次性绑定该 versionId；
+ *       失败 → {@code removeVersion} 精确补偿（只删本次版本），补偿失败
+ *       以 suppressed 附加、原始异常为主；</li>
+ *   <li>两步均成功才返回生成成功；状态仍为 drafted——
+ *       <b>生成成功 ≠ 人工批准 ≠ 已投递</b>。</li>
+ * </ol>
+ *
+ * <p><b>锁协议（E.10-C / N-7）</b>：①–⑤ 是<b>准备阶段</b>（不持锁，可能含 AI 服务网络调用），
+ * ⑥ 开始先取 {@code applications} 父行排他锁，再在当前读下判水位与上限、写版本、写引用，
+ * 锁随事务提交释放。锁顺序与审批路径一致（{@code applications → application_versions}）。
+ *
+ * <p><b>content 与 refs 同源（构造保证）</b>：refs 从 assembler 输出的
+ * {@code statedClaimIds} 构造——每条事实都对应引用、每个引用都实际出现在
+ * content 中，不存在第三份数据。
+ *
+ * <p><b>持久化与事务边界（按 {@code app.persistence.mode} 分模式；E.7-E 起）</b>：
+ * 版本与引用统一经 {@link ApplicationMaterialRepository} 端口写入，实现由模式互斥装配
+ * （{@code memory} = {@code ApplicationMaterialStore}；{@code jdbc} =
+ * {@code JdbcApplicationMaterialRepository}），本服务不含任何模式分支：
+ * <ul>
+ *   <li><b>memory</b>：申请记录在数据库，版本/引用在进程内 Store（synchronized + 内存表）。
+ *       两套存储<b>不在同一事务</b>——版本创建后写引用失败时，靠
+ *       {@code removeVersion} 精确补偿（只删本次版本）；补偿本身失败则以 suppressed
+ *       附加、原始异常为主。commit 时点失败窗口客观存在，
+ *       本服务不宣称跨 Store 原子性。</li>
+ *   <li><b>jdbc</b>：申请、版本、引用同库。{@code generate} 的
+ *       {@code @Transactional(rollbackFor = Exception.class)} 开启外层事务，
+ *       {@code appendVersion} / {@code save} / {@code removeVersion} 均为
+ *       {@code REQUIRED}（{@code JdbcApplicationMaterialRepository} 上的
+ *       {@code @Transactional} 方法加入同一物理事务）——任一步失败整体回滚，
+ *       不留下版本或引用。该模式下 {@code removeVersion} 补偿仍会执行，
+ *       但事务最终整体回滚：原子性来自事务，补偿只是与 memory 模式共用的失败路径。</li>
+ * </ul>
+ */
+public class MaterialGenerationService {
+
+    private final ApplicationRepository applications;
+
+    private final JobRepository jobs;
+
+    private final ResumeVersionRepository resumeVersions;
+
+    private final JobMatchRepository jobMatches;
+
+    private final ClaimService claimService;
+
+    private final ApplicationMaterialRepository store;
+
+    private final MaterialGenerator generator;
+
+    private final MaterialContentAssembler assembler;
+
+    public MaterialGenerationService(
+            ApplicationRepository applications,
+            JobRepository jobs,
+            ResumeVersionRepository resumeVersions,
+            JobMatchRepository jobMatches,
+            ClaimService claimService,
+            ApplicationMaterialRepository store,
+            MaterialGenerator generator) {
+        this(applications, jobs, resumeVersions, jobMatches, claimService, store,
+                generator, new MaterialContentAssembler());
+    }
+
+    public MaterialGenerationService(
+            ApplicationRepository applications,
+            JobRepository jobs,
+            ResumeVersionRepository resumeVersions,
+            JobMatchRepository jobMatches,
+            ClaimService claimService,
+            ApplicationMaterialRepository store,
+            MaterialGenerator generator,
+            MaterialContentAssembler assembler) {
+        this.applications = Objects.requireNonNull(applications, "applications 不能为 null");
+        this.jobs = Objects.requireNonNull(jobs, "jobs 不能为 null");
+        this.resumeVersions = Objects.requireNonNull(resumeVersions, "versions 不能为 null");
+        this.jobMatches = Objects.requireNonNull(jobMatches, "jobMatches 不能为 null");
+        this.claimService = Objects.requireNonNull(claimService, "claimService 不能为 null");
+        this.store = Objects.requireNonNull(store, "store 不能为 null");
+        this.generator = Objects.requireNonNull(generator, "generator 不能为 null");
+        this.assembler = Objects.requireNonNull(assembler, "assembler 不能为 null");
+    }
+
+    /** 生成命令（客户端只提供材料类型与可选匹配上下文标识）。 */
+    public record GenerateCommand(ApplicationVersionKind kind, Long matchId) {
+    }
+
+    /** 生成结果（版本 + 引用快照 + 明示语义）。 */
+    public record GenerationOutcome(
+            ApplicationVersion version,
+            List<GenerationClaimRef> refs,
+            String generator,
+            String notice) {
+    }
+
+    /** 生成申请材料。 */
+    @Transactional(rollbackFor = Exception.class)
+    public GenerationOutcome generate(long userId, long applicationId, GenerateCommand command) {
+        Objects.requireNonNull(command, "command 不能为 null");
+        Objects.requireNonNull(command.kind(), "kind 不能为 null");
+
+        // ① 上下文加载（全部租户归属校验）
+        Application application = applications.findByIdAndUserId(applicationId, userId)
+                .orElseThrow(() -> new BusinessException(ApiErrorCode.APPLICATION_NOT_FOUND, null));
+        Job job = jobs.findByIdAndUserId(application.jobId(), userId)
+                .orElseThrow(() -> new BusinessException(ApiErrorCode.JOB_NOT_FOUND, null));
+        ResumeVersion resumeVersion = null;
+        if (application.resumeVersionId() != null) {
+            resumeVersion = resumeVersions.findByIdAndUser(application.resumeVersionId(), userId)
+                    .orElseThrow(() -> new BusinessException(
+                            ApiErrorCode.RESUME_VERSION_NOT_FOUND, null));
+        }
+        if (command.matchId() != null) {
+            var match = jobMatches.findByIdAndUserId(command.matchId(), userId)
+                    .orElseThrow(() -> new BusinessException(ApiErrorCode.MATCH_NOT_FOUND, null));
+            if (match.jobId() != application.jobId()
+                    || (application.resumeVersionId() != null
+                            && match.resumeVersionId() != application.resumeVersionId())) {
+                throw new BusinessException(ApiErrorCode.BUSINESS_ERROR,
+                        "匹配记录与申请的职位或简历版本不一致");
+            }
+        }
+
+        // ② 可用事实（D-1/D-2/pending 由既有准入代码裁决）
+        List<ClaimService.AdmittedFact> facts =
+                claimService.factsForGeneration(userId, application.resumeVersionId());
+        if (facts.isEmpty()) {
+            // D6：查询成功但确实没有可用事实 → 422；其余异常在上方自然传播（失败关闭）
+            throw new BusinessException(ApiErrorCode.NO_ADMISSIBLE_FACTS, null);
+        }
+
+        // ③ 简历摘录证据逐字锚点校验（失败关闭——数据完整性问题不伪装成 422）
+        verifyAnchors(facts, resumeVersion);
+
+        // ④ 结构化选择：生成器只返回 Claim ID 有序集合（无文本通道）
+        List<MaterialGenerator.Slot> slots = facts.stream()
+                .map(fact -> new MaterialGenerator.Slot(
+                        fact.claim().claimId(), fact.claim().claimType().dbValue()))
+                .toList();
+        MaterialGenerator.Selection selection =
+                generator.selectFacts(userId, command.kind(), slots);
+        List<ClaimService.AdmittedFact> orderedFacts = validateSelection(selection, facts);
+
+        // ⑤ 服务端组装：文本来自 Claim 原文，骨架固定（生成器无正文通道）
+        List<MaterialContentAssembler.StatedFact> statedFacts = new ArrayList<>();
+        for (ClaimService.AdmittedFact fact : orderedFacts) {
+            statedFacts.add(new MaterialContentAssembler.StatedFact(
+                    fact.claim().claimId(),
+                    fact.claim().claimType().dbValue(),
+                    fact.claim().claimText()));
+        }
+        MaterialContentAssembler.Assembled assembled = assembler.assemble(
+                command.kind(), job.title(), job.company(), statedFacts);
+
+        // ⑥ 创建不可变版本（content 只来自服务端组装器）
+        // 【E.10-C / N-7：锁的位置】父行锁必须晚于生成器的（可能走网络的）选择、早于
+        // 第一次版本水位读取。本方法被拆成两段：
+        //   · 准备阶段（①–⑤）：上下文加载、事实准入、锚点校验、生成器选择、正文组装
+        //     —— 可能包含到 AI 服务的 HTTP 调用，**不持锁**（不把外部网络调用纳入锁范围）；
+        //   · 提交阶段（⑥–⑦）：先取 applications 父行锁，随后"读水位 → 判上限 → 分配版本号
+        //     → INSERT 版本 → 写引用"在同一物理事务内完成，锁持有到事务结束。
+        // 这样既满足"锁在版本水位决策之前"，又不会因为一次慢请求长时间占住父行。
+        applications.lockByIdAndUserId(userId, applicationId);
+        // cause（E.7-D）：业务动作口径——该 kind 尚无版本 = 首次生成（CREATE）；
+        // 已有版本 = 重新生成（REGENERATE）。生成器标识放 generator，二者不混用。
+        // 【N-7】当前读：本事务在取锁前已读过申请/职位/事实（快照已建立），
+        // 普通读会看到旧水位，把"重新生成"误判为"首次创建"。
+        ApplicationVersionCause cause = store
+                .findCurrentForUpdate(userId, applicationId, command.kind())
+                .isPresent()
+                ? ApplicationVersionCause.REGENERATE
+                : ApplicationVersionCause.CREATE;
+        ApplicationVersion version = store.appendVersion(
+                userId, applicationId, command.kind(), assembled.content(),
+                cause, "generation:" + generator.generatorId());
+
+        // ⑦ 引用快照从组装结果构造（同源）、一次性绑定确切 versionId；
+        //    失败 → 精确补偿本次版本
+        try {
+            List<GenerationClaimRef> refs =
+                    buildAndRecordRefs(userId, version, assembled, orderedFacts);
+            return new GenerationOutcome(version, refs,
+                    "generation:" + generator.generatorId(), notice());
+        } catch (RuntimeException ex) {
+            try {
+                store.removeVersion(userId, applicationId, version.id());
+            } catch (RuntimeException compensationFailure) {
+                ex.addSuppressed(compensationFailure);
+            }
+            throw ex;
+        }
+    }
+
+    /**
+     * 校验生成器选择结果（不信任生成器自报内容）：
+     * 非空、无重复、每个 Claim ID ∈ 服务端分配集合——全部 fail-closed。
+     * 返回按选择顺序排列的服务端准入事实（文本在组装阶段从原文构造）。
+     */
+    private List<ClaimService.AdmittedFact> validateSelection(
+            MaterialGenerator.Selection selection, List<ClaimService.AdmittedFact> facts) {
+        if (selection == null || selection.orderedClaimIds() == null
+                || selection.orderedClaimIds().isEmpty()) {
+            throw new BusinessException(ApiErrorCode.INTERNAL_ERROR,
+                    "生成器未选择任何事实（已关闭）");
+        }
+        Map<String, ClaimService.AdmittedFact> byClaimId = new LinkedHashMap<>();
+        for (ClaimService.AdmittedFact fact : facts) {
+            byClaimId.put(fact.claim().claimId(), fact);
+        }
+        Set<String> seen = new HashSet<>();
+        List<ClaimService.AdmittedFact> ordered = new ArrayList<>();
+        for (String claimId : selection.orderedClaimIds()) {
+            if (claimId == null) {
+                throw new BusinessException(ApiErrorCode.INTERNAL_ERROR,
+                        "生成器返回空 Claim 标识（已关闭）");
+            }
+            if (!byClaimId.containsKey(claimId)) {
+                // 未知 / 跨用户 / 过期 Claim：不在服务端分配集合 → 拒绝（fail-closed）
+                throw new BusinessException(ApiErrorCode.INTERNAL_ERROR,
+                        "生成结果引用了未知事实（已关闭）");
+            }
+            if (!seen.add(claimId)) {
+                // 同一 Claim 重复引用：拒绝（fail-closed）
+                throw new BusinessException(ApiErrorCode.INTERNAL_ERROR,
+                        "生成结果重复引用同一事实（已关闭）");
+            }
+            ordered.add(byClaimId.get(claimId));
+        }
+        return List.copyOf(ordered);
+    }
+
+    /** 简历摘录证据逐字校验：与简历版本正文比对（user_statement 无锚点，跳过）。 */
+    private void verifyAnchors(
+            List<ClaimService.AdmittedFact> facts, ResumeVersion resumeVersion) {
+        for (ClaimService.AdmittedFact fact : facts) {
+            for (ClaimEvidence row : fact.evidence()) {
+                if (row.evidenceType() != EvidenceType.RESUME_EXCERPT) {
+                    continue; // 用户陈述等无简历锚点（不伪造）
+                }
+                if (resumeVersion == null) {
+                    throw new BusinessException(ApiErrorCode.INTERNAL_ERROR,
+                            "摘录证据缺少锚定的简历版本（数据完整性失败，已关闭生成）");
+                }
+                String content = resumeVersion.content();
+                var locator = row.locator();
+                boolean verbatim = locator != null
+                        && locator.charEnd() <= content.length()
+                        && locator.charEnd() - locator.charStart() == row.evidenceText().length()
+                        && content.substring(locator.charStart(), locator.charEnd())
+                                .equals(row.evidenceText());
+                if (!verbatim) {
+                    // 数据完整性失败：失败关闭，不伪装成"没有可用事实"
+                    throw new BusinessException(ApiErrorCode.INTERNAL_ERROR,
+                            "简历摘录证据与原文逐字校验失败（数据完整性，已关闭生成）");
+                }
+            }
+        }
+    }
+
+    /**
+     * 组装引用快照：<b>唯一输入是组装器的 statedClaimIds</b>（与 content 同源）——
+     * 每条事实一条引用（首条 primary 其余 supporting）；占位不在其中。
+     * evidenceId 取该事实第一条当前证据（陈述类证据存在但无简历锚点）。
+     */
+    private List<GenerationClaimRef> buildAndRecordRefs(
+            long userId, ApplicationVersion version,
+            MaterialContentAssembler.Assembled assembled,
+            List<ClaimService.AdmittedFact> orderedFacts) {
+        Map<String, ClaimService.AdmittedFact> byClaimId = new LinkedHashMap<>();
+        for (ClaimService.AdmittedFact fact : orderedFacts) {
+            byClaimId.put(fact.claim().claimId(), fact);
+        }
+        List<com.jobpilot.application.repository.GenerationClaimRefRepository.NewRef> refs =
+                new ArrayList<>();
+        int index = 0;
+        for (String claimId : assembled.statedClaimIds()) {
+            ClaimService.AdmittedFact fact = byClaimId.get(claimId);
+            String evidenceId = fact == null || fact.evidence().isEmpty()
+                    ? null : fact.evidence().get(0).evidenceId();
+            refs.add(new com.jobpilot.application.repository
+                    .GenerationClaimRefRepository.NewRef(
+                    index, claimId, evidenceId,
+                    index == 0
+                            ? GenerationClaimRefRole.PRIMARY
+                            : GenerationClaimRefRole.SUPPORTING));
+            index++;
+        }
+        // 主键由仓储分配；返回的记录即 content 的引用快照（同源）
+        return store.save(userId, version.id(), refs);
+    }
+
+    private static String notice() {
+        return "材料由规则模板生成（local-template-v1，非大模型）；状态为草稿（drafted），"
+                + "非人工批准、非已投递；请人工审核修改后使用。";
+    }
+}

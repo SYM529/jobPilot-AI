@@ -1,0 +1,145 @@
+package com.jobpilot.config;
+
+import java.time.Clock;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import com.jobpilot.approval.repository.ApprovalAuditRepository;
+import com.jobpilot.approval.repository.ApprovalRepository;
+import com.jobpilot.approval.repository.InMemoryApprovalRepository;
+import com.jobpilot.approval.repository.JdbcApprovalAuditRepository;
+import com.jobpilot.approval.repository.JdbcApprovalRepository;
+import com.jobpilot.approval.service.ApprovalAuditLog;
+import com.jobpilot.application.repository.ApplicationMaterialRepository;
+import com.jobpilot.application.repository.ApplicationProgressAuditLog;
+import com.jobpilot.application.repository.InMemoryApplicationProgressAuditLog;
+import com.jobpilot.application.repository.JdbcApplicationMaterialRepository;
+import com.jobpilot.application.repository.JdbcApplicationProgressAuditLog;
+import com.jobpilot.application.service.ApplicationMaterialStore;
+
+/**
+ * 存储模式装配（E.7-E）：{@code app.persistence.mode=memory|jdbc}，两套实现<b>互斥</b>。
+ *
+ * <h2>互斥保证</h2>
+ * <p>每个端口在每个模式下<b>只有一个</b>候选 Bean（另一模式的 Bean 根本不注册），
+ * 因此不存在 {@code NoUniqueBeanDefinitionException}；也不存在"同时在跑两套存储"的
+ * 半切换状态。模式与 Bean 的对应关系：
+ *
+ * <pre>
+ *                          memory（默认）                      jdbc
+ *  ApplicationMaterialRepository   ApplicationMaterialStore   JdbcApplicationMaterialRepository
+ *  ApprovalRepository              InMemoryApprovalRepository JdbcApprovalRepository
+ *  ApprovalAuditRepository         ApprovalAuditLog           JdbcApprovalAuditRepository
+ * </pre>
+ *
+ * <h2>失败语义（不静默降级）</h2>
+ * <ul>
+ *   <li>未知模式：{@link PersistenceProperties#setMode} 绑定期抛异常 → 启动失败；</li>
+ *   <li>{@code jdbc} 但缺 {@code JdbcTemplate}（即缺 DataSource）：Bean 依赖不满足 →
+ *       启动失败，<b>不会</b>回退到内存实现；</li>
+ *   <li>{@code memory} 模式下 JDBC 适配器<b>不注册</b>，不建立任何新连接。</li>
+ * </ul>
+ *
+ * <h2>为什么单独一个配置类</h2>
+ * <p>存储选择集中在一处，既便于用 {@code ApplicationContextRunner} 直接验证两种装配，
+ * 也避免"材料 Bean 在 A 类、审批 Bean 在 B 类"导致漏改一半。业务服务仍由各自的
+ * 配置类创建，只依赖端口接口。
+ *
+ * <h2>不在本类做的事</h2>
+ * <ul>
+ *   <li>不决定 {@code persistence=in_memory / reliable=false} 的取值——那是审批 API 的
+ *       可靠性声明，只有真实数据库验证通过后才允许改（本阶段明确禁止修改）；</li>
+ *   <li>不装配 {@code ClaimAuditLog}：该端口自 E.4-D 起就是 JDBC 实现（写
+ *       {@code action_logs}），属既有设计，本阶段未改变其行为（见报告"已知边界"）。</li>
+ * </ul>
+ */
+@Configuration
+@EnableConfigurationProperties(PersistenceProperties.class)
+public class PersistenceConfiguration {
+
+    // ------------------------------------------------------------------
+    // memory（默认；matchIfMissing=true 保证"未配置 = 内存"）
+    // ------------------------------------------------------------------
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_MEMORY, matchIfMissing = true)
+    public ApplicationMaterialRepository memoryApplicationMaterialRepository() {
+        return new ApplicationMaterialStore(Clock.systemUTC());
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_MEMORY, matchIfMissing = true)
+    public ApprovalRepository memoryApprovalRepository() {
+        return new InMemoryApprovalRepository();
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_MEMORY, matchIfMissing = true)
+    public ApprovalAuditRepository memoryApprovalAuditRepository() {
+        return new ApprovalAuditLog(Clock.systemUTC());
+    }
+
+    /**
+     * 申请进展审计（E.16）：{@code action_logs}、{@code entity_type='application'}，
+     * 模式对齐审批审计（{@code entity_type='approval'}）。只追加；内存实现重启即丢失，
+     * JDBC 实现未验证（BLOCKED）。
+     */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_MEMORY, matchIfMissing = true)
+    public ApplicationProgressAuditLog memoryApplicationProgressAuditLog() {
+        return new InMemoryApplicationProgressAuditLog();
+    }
+
+    // ------------------------------------------------------------------
+    // jdbc（需真实数据库；缺 JdbcTemplate 即启动失败）
+    // ------------------------------------------------------------------
+
+    /**
+     * JDBC 组合实现：同一 {@link JdbcTemplate} 派生"版本 + 引用"两个委托，
+     * 二者共享同一 {@code DataSource} 与事务管理器（构造层面的静态保证）。
+     */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_JDBC)
+    public ApplicationMaterialRepository jdbcApplicationMaterialRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcApplicationMaterialRepository(jdbcTemplate, Clock.systemUTC());
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_JDBC)
+    public ApprovalRepository jdbcApprovalRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcApprovalRepository(jdbcTemplate, Clock.systemUTC());
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_JDBC)
+    public ApprovalAuditRepository jdbcApprovalAuditRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcApprovalAuditRepository(jdbcTemplate, Clock.systemUTC());
+    }
+
+    /** 申请进展审计的 JDBC 实现（E.16；entity_type='application'，未验证 BLOCKED）。 */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_JDBC)
+    public ApplicationProgressAuditLog jdbcApplicationProgressAuditLog(JdbcTemplate jdbcTemplate) {
+        return new JdbcApplicationProgressAuditLog(jdbcTemplate, Clock.systemUTC());
+    }
+}

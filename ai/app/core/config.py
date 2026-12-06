@@ -1,0 +1,47 @@
+"""应用配置：全部来自环境变量（E.2-A3）。
+
+环境变量前缀 `JOBPILOT_AI_`，例如 `JOBPILOT_AI_ENV=dev`。
+
+安全约定：
+- 代码中**不写任何真实密钥**，也不提供密钥的默认值；
+- 密钥字段使用 `SecretStr`，保证 `repr()` / 日志不会打印明文；
+- 本阶段不创建 `.env`；仓库内只存在 `.env.example`（不含真实值）；
+- 缺少可选配置时使用安全默认（例如鉴权默认关闭），
+  但"默认关闭"≠"可用"：`internal_hmac_enabled=False` 时不得放行任何内部调用。
+"""
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="JOBPILOT_AI_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "jobpilot-ai"
+    app_env: str = "local"
+    log_level: str = "INFO"
+    service_port: int = 8000
+
+    #: 对外 API 版本前缀；集中在此，避免各路由硬编码。
+    api_prefix: str = "/api/v1"
+
+    #: 内部 HMAC 鉴权开关。本阶段固定为关闭，且关闭时不得放行任何内部调用。
+    internal_hmac_enabled: bool = False
+
+    #: 内部 HMAC 密钥。**无默认值**；未配置即为 None，绝不回落到硬编码值。
+    #: 使用 SecretStr 以防日志/异常信息泄露明文。
+    internal_hmac_secret: SecretStr | None = Field(default=None)
+
+    #: 内部调用允许的时间偏差（秒）。超窗一律拒绝（E.4-A）。
+    internal_hmac_max_skew_seconds: int = Field(default=300, ge=30, le=1800)
+
+    #: 调用外部服务时的默认超时（秒）。本阶段不发起任何出站请求。
+    http_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+
+
+settings = Settings()

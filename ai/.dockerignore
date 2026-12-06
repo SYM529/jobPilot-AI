@@ -1,0 +1,36 @@
+# ai 构建上下文排除规则（E.0-E）
+# 必须保留：app/、requirements.txt、requirements.lock
+# 必须排除：本机虚拟环境 .venv/（约 37 MB，绝不进入镜像）
+
+# IDE
+.idea
+.vscode
+*.iml
+
+# 本机虚拟环境
+.venv/
+venv/
+env/
+
+# Python 缓存与测试产物
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+
+# 日志 / 临时文件
+*.log
+logs/
+tmp/
+
+# 本地环境与凭据（防御性规则）
+.env
+.env.*
+*.pem
+*.key
