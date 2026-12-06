@@ -149,6 +149,18 @@ B.lock=4  A.resp=10  B.cookie=old  B.result=200/0  race=true  409=false  replay=
 | `q4-unload-race` | **5/5 PASS，exit 0** |
 | 工作区 | 干净（0 变更） |
 
+### 5.6 后续独立变更回归（2026-12-06 补记）
+
+Q-4 闭环后合入的**材料核验（Verifier）**为独立特性，不改动 refresh token 任何路径。
+合入后（commit `ba78204`）重新执行后端全量：
+
+| 测试 | 结果 |
+|---|---|
+| 后端 `mvn test` | **1325 例，0 失败、0 错误、93 跳过**（含新增 Verifier 14 例） |
+| Q-4 相关路径 | 未改动：`SessionService`、`JdbcSessionRepository`、`RefreshTokenCipher`、V20、`web/src/api/*` |
+
+因此 Q-4 的闭环结论与既有证据不受影响。
+
 ---
 
 ## 6. 不变量与安全边界
@@ -187,6 +199,7 @@ B.lock=4  A.resp=10  B.cookie=old  B.result=200/0  race=true  409=false  replay=
 | `aba94f8` | 前端 rotationKey 接入 + Q4 脚本幂等模拟 |
 | `1e9739d` | R3f Q-4 闭环报告 |
 | `e3d6b67` | compose 注入认证与 rotation 密钥 |
+| `ba78204` | 后续独立特性（非 Q-4 范围）：材料核验三态只读端点 |
 
 核心文件：
 - `server/src/main/resources/db/migration/V20__create_refresh_idempotency.sql`
@@ -210,3 +223,5 @@ Q-4 从“时序性缓解”升级为“结构性保证”：
 4. 全链路在真库、双实例、真实 Chrome 与真实部署栈上均有可复现证据。
 
 **状态：CLOSED。** 后续仅需按运维事项关注 10s 边界、密钥轮换与零流量清理。
+
+**补记（2026-12-06）**：其后合入的材料核验（Verifier，`ba78204`）为独立特性，未改动 Q-4 涉及的认证链路；Q-4 状态仍为 **CLOSED**。
