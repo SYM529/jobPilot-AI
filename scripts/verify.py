@@ -57,6 +57,42 @@ def require(values: dict[str, str], key: str) -> str:
     return value
 
 
+TEST_DB_CONTAINER = "jobpilot-mysql-test"
+
+
+def ensure_test_container() -> None:
+    """确保测试库容器在运行：已停止时尝试 docker start 并等待健康。
+
+    测试库使用独立编排（docker-compose.test.yml），不会随 Docker Desktop
+    自动拉起；这里提供可自愈路径，避免使用者只看到 Docker 原始报错。
+    """
+    running = subprocess.run(
+        ["docker", "inspect", "-f", "{{.State.Running}}", TEST_DB_CONTAINER],
+        capture_output=True, text=True)
+    if running.returncode == 0 and running.stdout.strip() == "true":
+        return
+    start = subprocess.run(
+        ["docker", "start", TEST_DB_CONTAINER], capture_output=True, text=True)
+    if start.returncode != 0:
+        raise SystemExit(
+            f"测试库容器 {TEST_DB_CONTAINER} 未运行且启动失败："
+            f"{start.stderr.strip() or '容器不存在或 docker 不可用'}\n"
+            f"请先执行：docker start {TEST_DB_CONTAINER}"
+            "（首次使用：docker compose -f docker-compose.test.yml up -d）"
+        )
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        health = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Health.Status}}", TEST_DB_CONTAINER],
+            capture_output=True, text=True)
+        if health.returncode == 0 and health.stdout.strip() == "healthy":
+            return
+        time.sleep(2)
+    raise SystemExit(
+        f"测试库容器 {TEST_DB_CONTAINER} 启动后 60s 内未就绪；"
+        f"请检查 docker logs {TEST_DB_CONTAINER}")
+
+
 def resolve_fingerprint(env: dict[str, str]) -> tuple[str, str]:
     """优先使用已有环境变量；否则从测试库容器查询 @@server_uuid / @@hostname。"""
     uuid = env.get("TEST_DB_SERVER_UUID", "").strip()
@@ -68,9 +104,10 @@ def resolve_fingerprint(env: dict[str, str]) -> tuple[str, str]:
             "缺少 TEST_DB_SERVER_UUID / TEST_DB_HOSTNAME，且未找到 docker；"
             "请显式导出这两个变量后重试。"
         )
+    ensure_test_container()
     root_password = env.get("TEST_MYSQL_ROOT_PASSWORD", "")
     command = [
-        "docker", "exec", "jobpilot-mysql-test",
+        "docker", "exec", TEST_DB_CONTAINER,
         "mysql", "-h127.0.0.1", "-P3306", "-uroot",
         f"-p{root_password}", "-N", "-e",
         "SELECT @@server_uuid, @@hostname",
@@ -78,7 +115,7 @@ def resolve_fingerprint(env: dict[str, str]) -> tuple[str, str]:
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode != 0:
         raise SystemExit(
-            "无法从 jobpilot-mysql-test 读取实例指纹："
+            f"无法从 {TEST_DB_CONTAINER} 读取实例指纹："
             f"{result.stderr.strip() or '容器未运行或凭据不匹配'}"
         )
     parts = result.stdout.strip().split()
