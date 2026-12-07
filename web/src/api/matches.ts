@@ -7,7 +7,7 @@
  * - 503 表示"匹配服务不可用"（未配置或 AI 不可达），**不得**当成"不匹配"展示。
  */
 
-import { request } from './http'
+import { AI_REQUEST_TIMEOUT_MS, request } from './http'
 
 /** 证据片段：简历摘录带偏移；用户陈述无锚点（offsets 为 null，追溯到 claim/evidence ID）。 */
 export interface MatchEvidence {
@@ -147,7 +147,8 @@ export function createMatch(payload: MatchCreatePayload): Promise<MatchDetail> {
   return request<MatchDetail>({
     url: '/matches',
     method: 'post',
-    data: payload
+    data: payload,
+    timeout: AI_REQUEST_TIMEOUT_MS
   })
 }
 

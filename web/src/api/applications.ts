@@ -9,7 +9,7 @@
  * - 本阶段无任何自动投递/外部动作端点。
  */
 
-import { request } from './http'
+import { AI_REQUEST_TIMEOUT_MS, request } from './http'
 import { ApiError } from './errors'
 
 /**
@@ -173,7 +173,8 @@ export async function generateMaterial(
   return request<GenerationOutcome>({
     method: 'post',
     url: `/applications/${applicationId}/generate`,
-    data: { kind, matchId: matchId ?? null, hrMessage: hrMessage ?? null }
+    data: { kind, matchId: matchId ?? null, hrMessage: hrMessage ?? null },
+    timeout: AI_REQUEST_TIMEOUT_MS
   })
 }
 
@@ -631,7 +632,8 @@ export async function getVersionVerification(
 ): Promise<VerificationReport> {
   return request<VerificationReport>({
     method: 'get',
-    url: `/applications/${applicationId}/versions/${versionId}/verification`
+    url: `/applications/${applicationId}/versions/${versionId}/verification`,
+    timeout: AI_REQUEST_TIMEOUT_MS
   })
 }
 

@@ -11,6 +11,12 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api/v1'
 export const DEFAULT_TIMEOUT_MS = 15_000
 
 /**
+ * AI 参与的长请求超时（毫秒）：后端 AI 读取超时为 30s（AiServiceProperties），
+ * 这里保留余量，供匹配 / 材料生成 / 语义核验等同步 AI 调用使用。
+ */
+export const AI_REQUEST_TIMEOUT_MS = 60_000
+
+/**
  * 统一 Axios 实例（E.2-A2）。
  *
  * 约定：
@@ -158,10 +164,19 @@ http.interceptors.response.use(
       apiError.httpStatus === 401 &&
       apiError.code === 40101
     ) {
+      // 同一请求只自动刷新/重放一次：刷新成功但重放仍 401 时不能无限轮换
+      const retryConfig = config as InternalAxiosRequestConfig & { _authRetried?: boolean }
+      if (retryConfig._authRetried) {
+        authIntegration.onSessionExpired()
+        return Promise.reject(apiError)
+      }
       // access 过期：用 refresh cookie 轮换一次，成功则重放原请求
       const refreshed = await authIntegration.refreshSession()
       if (refreshed) {
-        return http.request(config)
+        retryConfig._authRetried = true
+        // 原请求携带的是已过期的 Authorization；删除后由请求拦截器写入刷新后的新 token
+        retryConfig.headers.delete('Authorization')
+        return http.request(retryConfig)
       }
       authIntegration.onSessionExpired()
     }
