@@ -56,6 +56,10 @@ public class JdbcAiTaskRepository implements AiTaskRepository {
     private static final String LIST_BY_USER_SQL =
             "SELECT " + COLUMNS + " FROM ai_tasks WHERE user_id = ? ORDER BY id DESC LIMIT ?";
 
+    private static final String LIST_BY_USER_AND_TYPE_SQL =
+            "SELECT " + COLUMNS + " FROM ai_tasks WHERE user_id = ? AND task_type = ? "
+                    + "ORDER BY id DESC LIMIT ?";
+
     private static final String FIND_CLAIMABLE_ID_SQL =
             "SELECT id FROM ai_tasks WHERE status = 'queued' "
                     + "AND (next_retry_at IS NULL OR next_retry_at <= ?) ORDER BY id LIMIT 1";
@@ -148,6 +152,14 @@ public class JdbcAiTaskRepository implements AiTaskRepository {
     public List<AiTask> listByUserId(long userId, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 100));
         return jdbcTemplate.query(LIST_BY_USER_SQL, this::map, userId, safeLimit);
+    }
+
+    @Override
+    public List<AiTask> listByUserIdAndType(long userId, AiTaskType taskType, int limit) {
+        Objects.requireNonNull(taskType, "taskType 不能为 null");
+        int safeLimit = Math.max(1, Math.min(limit, MAX_TYPE_LIST_LIMIT));
+        return jdbcTemplate.query(
+                LIST_BY_USER_AND_TYPE_SQL, this::map, userId, taskType.dbValue(), safeLimit);
     }
 
     @Override

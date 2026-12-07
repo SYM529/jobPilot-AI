@@ -86,6 +86,23 @@ public class InMemoryAiTaskRepository implements AiTaskRepository {
     }
 
     @Override
+    public synchronized List<AiTask> listByUserIdAndType(
+            long userId, AiTaskType taskType, int limit) {
+        Objects.requireNonNull(taskType, "taskType 不能为 null");
+        int safeLimit = Math.max(1, Math.min(limit, MAX_TYPE_LIST_LIMIT));
+        List<AiTask> result = new ArrayList<>();
+        List<Row> ordered = new ArrayList<>(rows.values());
+        ordered.sort((left, right) -> Long.compare(right.id, left.id));
+        for (Row row : ordered) {
+            if (row.userId == userId && row.taskType == taskType
+                    && result.size() < safeLimit) {
+                result.add(row.toDomain());
+            }
+        }
+        return List.copyOf(result);
+    }
+
+    @Override
     public synchronized Optional<AiTask> claimNext(
             String workerId, Instant now, int leaseSeconds) {
         requireKey(workerId);

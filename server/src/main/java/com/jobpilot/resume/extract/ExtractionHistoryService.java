@@ -21,6 +21,9 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link FactExtractionTask.Summary}（含 created/rejected 明细）写入
  * {@code result_json}，本服务据此还原 {@link FactExtractionTask}。
  *
+ * <p><b>读取上限</b>：只读 {@code fact_extraction} 类型，最多 {@value #HISTORY_LIMIT} 条；
+ * 超过部分不进入历史/统计（避免无界读取，且不会被其他任务类型挤占窗口）。
+ *
  * <p><b>与内存注册表的关系</b>：{@link ExtractionTaskRegistry} 仍是<b>当前进程</b>的
  * 实时记录（含 RUNNING 与同步端点的任务）；本服务只负责把已经落库的历史补回来，
  * 由控制器按 taskId 合并去重（同 id 以内存为准）。同步端点任务既不排队也没有
@@ -35,8 +38,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 public class ExtractionHistoryService {
 
-    /** 每次回放的最大行数（与 {@link AiTaskRepository#listByUserId} 的语义一致）。 */
-    private static final int MAX_TASKS = 100;
+    /** 每次回放的最大条数（只读 {@code fact_extraction} 类型，避免被其他任务类型挤占）。 */
+    private static final int HISTORY_LIMIT = 500;
 
     /** 失败/排队任务没有抽取任务 id 时的合成前缀。 */
     private static final String SYNTHETIC_ID_PREFIX = "ai_";
@@ -60,7 +63,8 @@ public class ExtractionHistoryService {
     /** 该用户全部持久化历史（新→旧，跨简历版本；质量统计与任务查询用）。 */
     public List<PersistedTask> listAll(long userId) {
         List<PersistedTask> tasks = new ArrayList<>();
-        for (AiTask row : repository.listByUserId(userId, MAX_TASKS)) {
+        for (AiTask row : repository.listByUserIdAndType(
+                userId, AiTaskType.FACT_EXTRACTION, HISTORY_LIMIT)) {
             PersistedTask task = map(row);
             if (task != null) {
                 tasks.add(task);
@@ -76,7 +80,8 @@ public class ExtractionHistoryService {
         if (taskId == null || taskId.isBlank()) {
             return Optional.empty();
         }
-        for (AiTask row : repository.listByUserId(userId, MAX_TASKS)) {
+        for (AiTask row : repository.listByUserIdAndType(
+                userId, AiTaskType.FACT_EXTRACTION, HISTORY_LIMIT)) {
             PersistedTask task = map(row);
             if (task != null && task.task().taskId().equals(taskId)) {
                 return Optional.of(task);

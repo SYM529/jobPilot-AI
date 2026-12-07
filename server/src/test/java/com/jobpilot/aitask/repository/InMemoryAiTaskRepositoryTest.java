@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -49,6 +50,21 @@ class InMemoryAiTaskRepositoryTest {
         assertThat(other.id()).isNotEqualTo(first.id());
         assertThat(first.status()).isEqualTo(AiTaskStatus.QUEUED);
         assertThat(first.retryCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("按类型列出：新→旧、限额、按用户隔离")
+    void listByUserIdAndTypeIsOrderedAndScoped() {
+        AiTask first = enqueue(USER, "k1");
+        AiTask second = enqueue(USER, "k2");
+        enqueue(OTHER, "k1");
+
+        List<AiTask> tasks = repository.listByUserIdAndType(
+                USER, AiTaskType.FACT_EXTRACTION, 1);
+
+        assertThat(tasks).hasSize(1);
+        assertThat(tasks.get(0).id()).isEqualTo(second.id());
+        assertThat(tasks.get(0).id()).isNotEqualTo(first.id());
     }
 
     @Test

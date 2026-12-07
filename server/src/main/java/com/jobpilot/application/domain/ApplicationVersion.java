@@ -6,7 +6,7 @@ import java.util.Objects;
 /**
  * 申请材料版本（对应 {@code application_versions} 表 / ddl-spec §3.13）。
  *
- * <p><b>持久化状态（如实声明）</b>：表结构由 V16 建立，迁移已执行到 V21。
+ * <p><b>持久化状态（如实声明）</b>：表结构由 V16 建立，迁移已执行到 V22。
  * 实现由 {@code app.persistence.mode} 决定：{@code memory} 时由进程内存 Store 承载
  * （重启丢失历史）；{@code jdbc} 时由 JDBC 适配器落库，重启后保留。
  * 本 record 字段与 V16 列一一对应。

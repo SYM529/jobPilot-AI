@@ -2,10 +2,14 @@ package com.jobpilot.application.config;
 
 import java.time.Clock;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.RestClient;
 
 import com.jobpilot.application.repository.ApplicationMaterialRepository;
@@ -16,6 +20,7 @@ import com.jobpilot.application.service.AiServiceMaterialSelector;
 import com.jobpilot.application.service.ApplicationService;
 import com.jobpilot.application.service.ApplicationTrackingService;
 import com.jobpilot.application.service.LocalTemplateMaterialGenerator;
+import com.jobpilot.application.service.MaterialContentAssembler;
 import com.jobpilot.application.service.MaterialGenerationService;
 import com.jobpilot.application.service.MaterialGenerator;
 import com.jobpilot.application.service.MaterialsOverviewService;
@@ -38,8 +43,9 @@ import com.jobpilot.resume.repository.ResumeVersionRepository;
  * <p><b>持久化边界（E.7-E 更新）</b>：材料版本与事实引用的实现由
  * {@code app.persistence.mode} 决定（{@code memory} 默认 / {@code jdbc}），
  * 具体 Bean 在 {@link com.jobpilot.config.PersistenceConfiguration} 中互斥装配；
- * 本类只依赖端口 {@link ApplicationMaterialRepository}，<b>不含任何模式分支</b>。
- * {@code memory} 模式仍是进程内存、重启丢失；{@code jdbc} 模式需已执行 V16–V21 迁移。
+ * 本类只依赖端口 {@link ApplicationMaterialRepository}，仓储实现<b>无模式分支</b>；
+ * 仅生成服务的<b>事务执行器</b>按模式选择（{@code jdbc} 开启事务，{@code memory} 直接执行）。
+ * {@code memory} 模式仍是进程内存、重启丢失；{@code jdbc} 模式需已执行 V16–V22 迁移。
  *
  * <p><b>生成器切换（E.6-B1-c）</b>：{@code app.generation.generator} 严格二选一，
  * 两个实现互斥装配：
@@ -108,10 +114,17 @@ public class ApplicationConfiguration {
             JobMatchRepository jobMatchRepository,
             ClaimService claimService,
             ApplicationMaterialRepository applicationMaterialRepository,
-            MaterialGenerator materialGenerator) {
+            MaterialGenerator materialGenerator,
+            PlatformTransactionManager transactionManager,
+            @Value("${app.persistence.mode:memory}") String persistenceMode) {
+        // AI 选择在准备阶段（事务外）；只有提交阶段写库，需要开启事务。
+        TransactionOperations transactions = "jdbc".equalsIgnoreCase(persistenceMode)
+                ? new TransactionTemplate(transactionManager)
+                : null;
         return new MaterialGenerationService(
                 applicationRepository, jobRepository, resumeVersionRepository,
-                jobMatchRepository, claimService, applicationMaterialRepository, materialGenerator);
+                jobMatchRepository, claimService, applicationMaterialRepository,
+                materialGenerator, new MaterialContentAssembler(), transactions);
     }
 
     @Bean

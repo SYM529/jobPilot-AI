@@ -49,7 +49,7 @@ import com.jobpilot.review.domain.ClaimReviewTask;
  * <p>每条 SQL 都带 {@code user_id} 条件（静态契约测试锁定）；不存在"只按 taskId 读写"的入口。
  *
  * <h2>状态（如实声明）</h2>
- * <p>V19 已随 V21 迁移执行；真库行为由 {@code JdbcClaimReviewRepositoryTest} 与
+ * <p>V19 已随迁移执行（当前 V22）；真库行为由 {@code JdbcClaimReviewRepositoryTest} 与
  * {@code ClaimReviewServiceJdbcIntegrationTest} 覆盖（需真实 MySQL，未配置时跳过）。
  */
 public class ClaimReviewJdbcRepository implements ClaimReviewRepository {

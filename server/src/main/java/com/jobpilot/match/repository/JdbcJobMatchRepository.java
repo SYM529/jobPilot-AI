@@ -22,7 +22,7 @@ import com.jobpilot.match.domain.MatchVerdict;
  * 不传应用时间——与 jobs/resumes 的既有约定一致。
  *
  * <p><b>状态</b>：Q-15/Q-16/FK 已于 E.4-B 经用户正式裁决（V9 建表 + V10/V11 增量落实），
- * 迁移已执行到 V21；真实 SQL 由 {@code JdbcJobMatchRepositoryTest} 覆盖
+ * 迁移已执行到 V22；真实 SQL 由 {@code JdbcJobMatchRepositoryTest} 覆盖
  * （需真实 MySQL，未配置时跳过）。
  */
 @Repository

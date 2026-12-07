@@ -26,6 +26,8 @@ import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -223,10 +225,12 @@ class MaterialGenerationJdbcIntegrationTest {
                 .isInstanceOf(RefWriteFailingStore.class)
                 .isInstanceOf(JdbcApplicationMaterialRepository.class);
 
+        // AI 选择必须在事务外：服务本身不再整体加 @Transactional（否则网络调用会占用数据库连接）；
+        // 提交阶段的原子性由 TransactionTemplate + 真实事务管理器保证（见引用写入失败用例）。
         assertThat(AopUtils.isAopProxy(service))
-                .as("generate 的 @Transactional 必须由 Spring 代理生效（不是裸对象）")
-                .isTrue();
-        assertThat(AopUtils.isAopProxy(refWriteFailingService)).isTrue();
+                .as("服务不应整体被 @Transactional 代理（事务只包裹提交阶段）")
+                .isFalse();
+        assertThat(AopUtils.isAopProxy(refWriteFailingService)).isFalse();
         assertThat(ctx.getBean(ClaimService.class)).isNotNull();
     }
 
@@ -242,6 +246,11 @@ class MaterialGenerationJdbcIntegrationTest {
         int refsBefore = refCount(appA);
 
         MaterialGenerationService.GenerationOutcome outcome = generate(appA);
+
+        // 关键回归：生成器选择（可能走 AI 网络）必须在事务外执行，不能占用数据库连接
+        assertThat(generator.transactionActiveDuringSelection)
+                .as("生成器选择期间不应存在活动事务")
+                .isFalse();
 
         // 版本：真实落库、version_no 递增、generator 如实标注
         assertThat(outcome.version().id()).isPositive();
@@ -584,6 +593,9 @@ class MaterialGenerationJdbcIntegrationTest {
 
         volatile boolean failNext;
 
+        /** 选择发生时是否处于活动事务（回归：AI 选择必须在事务外）。 */
+        volatile boolean transactionActiveDuringSelection;
+
         @Override
         public String generatorId() {
             return ID;
@@ -591,6 +603,8 @@ class MaterialGenerationJdbcIntegrationTest {
 
         @Override
         public Selection selectFacts(long userId, ApplicationVersionKind kind, List<Slot> slots) {
+            transactionActiveDuringSelection =
+                    TransactionSynchronizationManager.isActualTransactionActive();
             if (failNext) {
                 throw new IllegalStateException("e10b injected generator failure");
             }
@@ -731,9 +745,11 @@ class MaterialGenerationJdbcIntegrationTest {
                 ClaimService claimService,
                 @org.springframework.beans.factory.annotation.Qualifier(
                         "applicationMaterialRepository") ApplicationMaterialRepository store,
-                ScriptedGenerator generator) {
+                ScriptedGenerator generator,
+                PlatformTransactionManager transactionManager) {
             return new MaterialGenerationService(applications, jobs, resumeVersions, jobMatches,
-                    claimService, store, generator);
+                    claimService, store, generator, new MaterialContentAssembler(),
+                    new TransactionTemplate(transactionManager));
         }
 
         @Bean(name = "refWriteFailingGenerationService")
@@ -743,9 +759,11 @@ class MaterialGenerationJdbcIntegrationTest {
                 ClaimService claimService,
                 @org.springframework.beans.factory.annotation.Qualifier(
                         "refWriteFailingMaterialRepository") ApplicationMaterialRepository store,
-                ScriptedGenerator generator) {
+                ScriptedGenerator generator,
+                PlatformTransactionManager transactionManager) {
             return new MaterialGenerationService(applications, jobs, resumeVersions, jobMatches,
-                    claimService, store, generator);
+                    claimService, store, generator, new MaterialContentAssembler(),
+                    new TransactionTemplate(transactionManager));
         }
     }
 }

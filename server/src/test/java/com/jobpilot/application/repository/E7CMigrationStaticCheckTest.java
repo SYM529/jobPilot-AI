@@ -93,16 +93,16 @@ class E7CMigrationStaticCheckTest {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("迁移版本唯一且连续 V1–V21（无缺号、无重复、命名契约）")
+    @DisplayName("迁移版本唯一且连续 V1–V22（无缺号、无重复、命名契约）")
     void versionsAreUniqueAndContinuous() {
         List<Path> files = migrationFiles();
         List<Integer> versions = files.stream()
                 .map(path -> versionOf(path.getFileName().toString()))
                 .toList();
 
-        // V20（refresh 幂等两表）之后新增 V21（ai_tasks，MVP #13），上界 20 → 21；
+        // V20（refresh 幂等两表）、V21（ai_tasks）、V22（ai_tasks 历史索引）连续递增；
         // 守卫意图不变——版本号从 1 开始连续、无缺号、无重复。
-        int lastVersion = 21;
+        int lastVersion = 22;
         assertThat(versions).hasSize(lastVersion);
         assertThat(versions).doesNotHaveDuplicates();
         List<Integer> expected = new ArrayList<>();

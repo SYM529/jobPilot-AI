@@ -39,6 +39,17 @@ public interface AiTaskRepository {
     List<AiTask> listByUserId(long userId, int limit);
 
     /**
+     * 某用户某任务类型的最近任务（新→旧；抽取历史/统计用）。
+     *
+     * <p>与 {@link #listByUserId} 分开：新增任务类型后，通用列表不会把
+     * 某一类型的历史挤出窗口。实现侧上限为 {@link #MAX_TYPE_LIST_LIMIT}。
+     */
+    List<AiTask> listByUserIdAndType(long userId, AiTaskType taskType, int limit);
+
+    /** 按类型读取时的单次最大条数（历史/统计的读取上限）。 */
+    int MAX_TYPE_LIST_LIMIT = 1000;
+
+    /**
      * 领取下一条可执行任务。
      *
      * @param workerId     本 worker 唯一标识（实例 + 进程启动 UUID）

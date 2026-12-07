@@ -8,7 +8,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 import com.jobpilot.application.domain.Application;
 import com.jobpilot.application.domain.ApplicationVersion;
@@ -59,9 +60,10 @@ import com.jobpilot.resume.repository.ResumeVersionRepository;
  *       <b>生成成功 ≠ 人工批准 ≠ 已投递</b>。</li>
  * </ol>
  *
- * <p><b>锁协议（E.10-C / N-7）</b>：①–⑤ 是<b>准备阶段</b>（不持锁，可能含 AI 服务网络调用），
- * ⑥ 开始先取 {@code applications} 父行排他锁，再在当前读下判水位与上限、写版本、写引用，
- * 锁随事务提交释放。锁顺序与审批路径一致（{@code applications → application_versions}）。
+ * <p><b>锁与事务协议（E.10-C / N-7）</b>：①–⑤ 是<b>准备阶段</b>——不持锁、不开启数据库事务，
+ * 可能含 AI 服务网络调用；⑥–⑦ 是<b>提交阶段</b>——由 {@link #commit} 在单个事务内先取
+ * {@code applications} 父行排他锁，再在当前读下判水位与上限、写版本、写引用，锁随事务提交释放。
+ * 锁顺序与审批路径一致（{@code applications → application_versions}）。
  *
  * <p><b>content 与 refs 同源（构造保证）</b>：refs 从 assembler 输出的
  * {@code statedClaimIds} 构造——每条事实都对应引用、每个引用都实际出现在
@@ -77,8 +79,8 @@ import com.jobpilot.resume.repository.ResumeVersionRepository;
  *       {@code removeVersion} 精确补偿（只删本次版本）；补偿本身失败则以 suppressed
  *       附加、原始异常为主。commit 时点失败窗口客观存在，
  *       本服务不宣称跨 Store 原子性。</li>
- *   <li><b>jdbc</b>：申请、版本、引用同库。{@code generate} 的
- *       {@code @Transactional(rollbackFor = Exception.class)} 开启外层事务，
+ *   <li><b>jdbc</b>：申请、版本、引用同库。只有<b>提交阶段</b>由
+ *       {@code TransactionTemplate} 开启事务（准备阶段含 AI 选择，不占用数据库连接）；
  *       {@code appendVersion} / {@code save} / {@code removeVersion} 均为
  *       {@code REQUIRED}（{@code JdbcApplicationMaterialRepository} 上的
  *       {@code @Transactional} 方法加入同一物理事务）——任一步失败整体回滚，
@@ -104,6 +106,12 @@ public class MaterialGenerationService {
 
     private final MaterialContentAssembler assembler;
 
+    /**
+     * 提交阶段的事务执行器：{@code jdbc} 模式为 {@code TransactionTemplate}，
+     * {@code memory} 模式为 {@code null}（直接执行，不开启数据库事务）。
+     */
+    private final TransactionOperations transactions;
+
     public MaterialGenerationService(
             ApplicationRepository applications,
             JobRepository jobs,
@@ -113,7 +121,7 @@ public class MaterialGenerationService {
             ApplicationMaterialRepository store,
             MaterialGenerator generator) {
         this(applications, jobs, resumeVersions, jobMatches, claimService, store,
-                generator, new MaterialContentAssembler());
+                generator, new MaterialContentAssembler(), null);
     }
 
     public MaterialGenerationService(
@@ -125,6 +133,20 @@ public class MaterialGenerationService {
             ApplicationMaterialRepository store,
             MaterialGenerator generator,
             MaterialContentAssembler assembler) {
+        this(applications, jobs, resumeVersions, jobMatches, claimService, store,
+                generator, assembler, null);
+    }
+
+    public MaterialGenerationService(
+            ApplicationRepository applications,
+            JobRepository jobs,
+            ResumeVersionRepository resumeVersions,
+            JobMatchRepository jobMatches,
+            ClaimService claimService,
+            ApplicationMaterialRepository store,
+            MaterialGenerator generator,
+            MaterialContentAssembler assembler,
+            TransactionOperations transactions) {
         this.applications = Objects.requireNonNull(applications, "applications 不能为 null");
         this.jobs = Objects.requireNonNull(jobs, "jobs 不能为 null");
         this.resumeVersions = Objects.requireNonNull(resumeVersions, "versions 不能为 null");
@@ -133,6 +155,7 @@ public class MaterialGenerationService {
         this.store = Objects.requireNonNull(store, "store 不能为 null");
         this.generator = Objects.requireNonNull(generator, "generator 不能为 null");
         this.assembler = Objects.requireNonNull(assembler, "assembler 不能为 null");
+        this.transactions = transactions;
     }
 
     /** HR 消息长度上限（不可信输入，仅用于确认收到，不回显）。 */
@@ -155,8 +178,7 @@ public class MaterialGenerationService {
             String notice) {
     }
 
-    /** 生成申请材料。 */
-    @Transactional(rollbackFor = Exception.class)
+    /** 生成申请材料（准备阶段不开启事务；提交阶段见 {@link #commit}）。 */
     public GenerationOutcome generate(long userId, long applicationId, GenerateCommand command) {
         Objects.requireNonNull(command, "command 不能为 null");
         Objects.requireNonNull(command.kind(), "kind 不能为 null");
@@ -231,19 +253,27 @@ public class MaterialGenerationService {
         MaterialContentAssembler.Assembled assembled = assembler.assemble(
                 command.kind(), job.title(), job.company(), statedFacts, hrMessage);
 
-        // ⑥ 创建不可变版本（content 只来自服务端组装器）
-        // 【E.10-C / N-7：锁的位置】父行锁必须晚于生成器的（可能走网络的）选择、早于
-        // 第一次版本水位读取。本方法被拆成两段：
-        //   · 准备阶段（①–⑤）：上下文加载、事实准入、锚点校验、生成器选择、正文组装
-        //     —— 可能包含到 AI 服务的 HTTP 调用，**不持锁**（不把外部网络调用纳入锁范围）；
-        //   · 提交阶段（⑥–⑦）：先取 applications 父行锁，随后"读水位 → 判上限 → 分配版本号
-        //     → INSERT 版本 → 写引用"在同一物理事务内完成，锁持有到事务结束。
-        // 这样既满足"锁在版本水位决策之前"，又不会因为一次慢请求长时间占住父行。
+        // ⑥–⑦ 提交阶段：仅这一步写库，放进事务；准备阶段（含可能的 AI 选择）在事务外。
+        return inTransaction(status -> commit(
+                userId, applicationId, command, assembled, orderedFacts));
+    }
+
+    /**
+     * 提交阶段：取父行锁 → 当前读水位 → 写版本 → 写引用（同一物理事务）。
+     *
+     * <p>【E.10-C / N-7：锁的位置】父行锁必须晚于生成器的（可能走网络的）选择、
+     * 早于第一次版本水位读取；锁持有到事务结束。这样既满足"锁在版本水位决策之前"，
+     * 又不会因为一次慢请求长时间占住父行或数据库连接。
+     */
+    private GenerationOutcome commit(
+            long userId, long applicationId, GenerateCommand command,
+            MaterialContentAssembler.Assembled assembled,
+            List<ClaimService.AdmittedFact> orderedFacts) {
         applications.lockByIdAndUserId(userId, applicationId);
         // cause（E.7-D）：业务动作口径——该 kind 尚无版本 = 首次生成（CREATE）；
         // 已有版本 = 重新生成（REGENERATE）。生成器标识放 generator，二者不混用。
-        // 【N-7】当前读：本事务在取锁前已读过申请/职位/事实（快照已建立），
-        // 普通读会看到旧水位，把"重新生成"误判为"首次创建"。
+        // 【N-7】当前读：准备阶段的读取发生在事务外（可能已过期），这里必须在
+        // 锁内用 FOR UPDATE 的当前读判定水位，不能依赖外部快照。
         ApplicationVersionCause cause = store
                 .findCurrentForUpdate(userId, applicationId, command.kind())
                 .isPresent()
@@ -254,7 +284,7 @@ public class MaterialGenerationService {
                 cause, "generation:" + generator.generatorId());
 
         // ⑦ 引用快照从组装结果构造（同源）、一次性绑定确切 versionId；
-        //    失败 → 精确补偿本次版本
+        //    失败 → 精确补偿本次版本（jdbc 下事务整体回滚，补偿与事务共用失败路径）
         try {
             List<GenerationClaimRef> refs =
                     buildAndRecordRefs(userId, version, assembled, orderedFacts);
@@ -268,6 +298,14 @@ public class MaterialGenerationService {
             }
             throw ex;
         }
+    }
+
+    /** 提交阶段事务：jdbc 用 TransactionTemplate；memory（无事务管理器）直接执行。 */
+    private <T> T inTransaction(TransactionCallback<T> callback) {
+        if (transactions == null) {
+            return callback.doInTransaction(null);
+        }
+        return transactions.execute(callback);
     }
 
     /**

@@ -14,7 +14,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *   <li>{@code memory}（<b>默认</b>，未配置时即此值）：材料版本/引用/审批/审批审计
  *       全部走进程内存实现——<b>重启丢失、单实例</b>，审批标注
  *       {@code persistence=in_memory} / {@code reliable=false}；</li>
- *   <li>{@code jdbc}：走 {@code V16}–{@code V21} 对应的 JDBC 适配器
+ *   <li>{@code jdbc}：走 {@code V16}–{@code V22} 对应的 JDBC 适配器
  *       （<b>需要已执行迁移的真实数据库</b>），审批标注
  *       {@code persistence=database} / {@code reliable=true}。</li>
  * </ul>
@@ -34,7 +34,7 @@ public class PersistenceProperties {
     /** 内存模式（默认）：非持久化，重启丢失。 */
     public static final String MODE_MEMORY = "memory";
 
-    /** JDBC 模式：需要已执行 V16–V21 迁移的真实数据库。 */
+    /** JDBC 模式：需要已执行 V16–V22 迁移的真实数据库。 */
     public static final String MODE_JDBC = "jdbc";
 
     private String mode = MODE_MEMORY;

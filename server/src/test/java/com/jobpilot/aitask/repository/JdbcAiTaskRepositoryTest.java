@@ -93,6 +93,19 @@ class JdbcAiTaskRepositoryTest {
     }
 
     @Test
+    @DisplayName("按类型列出：只返回当前用户的 fact_extraction，新→旧")
+    void listByUserIdAndTypeIsScoped() {
+        AiTask first = enqueue("k-type-1");
+        AiTask second = enqueue("k-type-2");
+
+        List<AiTask> tasks = repository.listByUserIdAndType(
+                userId, AiTaskType.FACT_EXTRACTION, 10);
+
+        assertThat(tasks).extracting(AiTask::id)
+                .containsExactly(second.id(), first.id());
+    }
+
+    @Test
     @DisplayName("幂等入队 + 领取 + 完成（真实 MySQL 条件 UPDATE）")
     void enqueueIsIdempotentAndClaimComplete() {
         AiTask first = enqueue("k-complete");

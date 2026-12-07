@@ -12,7 +12,7 @@ import java.util.List;
  * <p><b>不记录正文</b>：{@link Entry} 只有 id 与哈希，不放材料正文、简历内容、
  * 令牌或任何密钥——审计表是长期保留的，个人信息不该为了"方便排查"复制一份。
  *
- * <p><b>持久化状态（如实声明）</b>：{@code action_logs} 表由 V12 建立，迁移已执行到 V21。
+ * <p><b>持久化状态（如实声明）</b>：{@code action_logs} 表由 V12 建立，迁移已执行到 V22。
  * 实现由 {@code app.persistence.mode} 决定：{@code memory} 使用 {@code ApprovalAuditLog}
  * （重启即丢失）；{@code jdbc} 使用 {@code JdbcApprovalAuditRepository}（落库保留）。
  */
