@@ -111,6 +111,21 @@ class AiTaskWorkerTest {
     }
 
     @Test
+    @DisplayName("不可重试的业务失败：一次即终态，不消耗重试次数")
+    void nonRetryableFailureFailsImmediately() {
+        handler.failure = new AiTaskFailureException("not_configured", false);
+        AiTaskService.TaskView enqueued = service.enqueueFactExtraction(USER, 1, 2);
+
+        worker.pollOnce();
+
+        AiTask failed = reload(enqueued.taskId());
+        assertThat(failed.status()).isEqualTo(AiTaskStatus.FAILED);
+        assertThat(failed.retryCount()).isZero();
+        assertThat(failed.errorCode()).isEqualTo("not_configured");
+        assertThat(handler.calls).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("正常停机：worker 释放自己持有的 running，retry_count 不变")
     void releaseOnShutdown() {
         AiTaskService.TaskView enqueued = service.enqueueFactExtraction(USER, 1, 2);

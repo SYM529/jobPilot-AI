@@ -62,7 +62,13 @@ public class FactExtractionController {
         this.currentUserProvider = currentUserProvider;
     }
 
-    /** 启动抽取（同步执行，返回终态任务）。 */
+    /**
+     * 启动抽取（同步执行，返回终态任务）。
+     *
+     * <p><b>历史边界（如实声明）</b>：同步任务只写入内存注册表，<b>不写
+     * {@code ai_tasks}</b>，因此重启后不可回放。需要跨重启的抽取历史请使用异步端点
+     * {@code POST .../fact-extraction/async}。本端点保留用于内部调用与兼容。
+     */
     @PostMapping("/api/v1/resumes/{resumeId}/versions/{versionId}/fact-extraction")
     public ApiResponse<TaskView> start(
             @PathVariable("resumeId") long resumeId,

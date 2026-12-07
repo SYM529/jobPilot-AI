@@ -93,6 +93,8 @@ const uploadNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string }
  */
 const extractionDialogVisible = ref(false)
 const extractionTask = ref<ExtractionTask | null>(null)
+/** 当前版本的全部任务（新→旧；来自内存实时 + ai_tasks 历史回放）。 */
+const extractionTasks = ref<ExtractionTask[]>([])
 const extractionVersionId = ref<number | null>(null)
 const extractionLoading = ref(false)
 /** E.5-D：任务历史为空时的如实提示（可重新发起，不伪造历史）。 */
@@ -205,6 +207,31 @@ function rejectReasonLabel(reason: string): string {
   return rejectReasonLabels[reason] ?? reason
 }
 
+function taskStatusText(status: ExtractionTask['status']): string {
+  if (status === 'SUCCEEDED') return '抽取完成'
+  if (status === 'FAILED') return '抽取失败'
+  return '抽取进行中'
+}
+
+function taskStatusTagType(status: ExtractionTask['status']): 'success' | 'danger' | 'warning' {
+  if (status === 'SUCCEEDED') return 'success'
+  if (status === 'FAILED') return 'danger'
+  return 'warning'
+}
+
+function formatTaskTime(value: string | null): string {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
+}
+
+/** 切换查看历史中的某一次任务（只读回放任务不可重试，已由 retryable 控制）。 */
+function selectExtractionTask(task: ExtractionTask): void {
+  extractionTask.value = task
+  extractionError.value = null
+  extractionActionNotice.value = null
+}
+
 async function loadExtractionTasks(versionId: number): Promise<void> {
   extractionLoading.value = true
   try {
@@ -212,6 +239,7 @@ async function loadExtractionTasks(versionId: number): Promise<void> {
     // 异步抽取已完成的结果在 jdbc 模式下会持久化（重启后可回放）；
     // 服务以内存模式运行时仍可能丢失——空列表按"暂无记录、可重新发起"如实呈现。
     const tasks = await listFactExtractionTasks(selected.value!.id, versionId)
+    extractionTasks.value = tasks
     extractionTask.value = tasks.length > 0 ? tasks[0] : null
     extractionHistoryUnavailable.value = tasks.length === 0
   } catch (error) {
@@ -246,6 +274,7 @@ async function openExtraction(version: ResumeVersionSummary): Promise<void> {
   extractionError.value = null
   extractionActionNotice.value = null
   extractionTask.value = null
+  extractionTasks.value = []
   await loadExtractionTasks(version.id)
 }
 
@@ -310,6 +339,16 @@ async function pollExtractionTask(
       await delay(500)
     }
   }
+  // 同步刷新历史列表（新任务可能尚未出现在打开对话框时的列表里）
+  if (extractionTask.value) {
+    const index = extractionTasks.value.findIndex(
+      (item) => item.taskId === extractionTask.value!.taskId)
+    if (index >= 0) {
+      extractionTasks.value[index] = extractionTask.value
+    } else {
+      extractionTasks.value.unshift(extractionTask.value)
+    }
+  }
   if (last.status === 'completed' || last.status === 'completed_with_errors') {
     extractionActionNotice.value = {
       type: 'success',
@@ -349,7 +388,12 @@ async function retryExtraction(versionId: number): Promise<void> {
   extractionLoading.value = true
   extractionError.value = null
   try {
-    extractionTask.value = await retryFactExtraction(extractionTask.value.taskId)
+    const task = await retryFactExtraction(extractionTask.value.taskId)
+    extractionTask.value = task
+    const index = extractionTasks.value.findIndex((item) => item.taskId === task.taskId)
+    if (index >= 0) {
+      extractionTasks.value[index] = task
+    }
   } catch (error) {
     extractionError.value = error instanceof ApiError ? error.toDisplayText() : '重试失败'
     if (error instanceof ApiError && error.code === 42205 && selected.value) {
@@ -830,9 +874,8 @@ function formatTime(value: string | null): string {
 
         <template v-if="extractionTask">
           <div class="extract-status-row">
-            <el-tag size="small"
-              :type="extractionTask.status === 'SUCCEEDED' ? 'success' : extractionTask.status === 'FAILED' ? 'danger' : 'warning'">
-              {{ extractionTask.status === 'SUCCEEDED' ? '抽取完成' : extractionTask.status === 'FAILED' ? '抽取失败' : '抽取进行中' }}
+            <el-tag size="small" :type="taskStatusTagType(extractionTask.status)">
+              {{ taskStatusText(extractionTask.status) }}
             </el-tag>
             <span class="extract-meta">任务 {{ extractionTask.taskId }}</span>
             <span v-if="extractionTask.status === 'FAILED'" class="extract-meta extract-fail">
@@ -858,6 +901,36 @@ function formatTime(value: string | null): string {
               重新抽取
             </el-button>
           </div>
+
+          <el-collapse v-if="extractionTasks.length > 1" class="mb8">
+            <el-collapse-item
+              :title="`历史任务（${extractionTasks.length} 条，点击切换查看）`"
+              name="history">
+              <div class="extract-history">
+                <button
+                  v-for="task in extractionTasks"
+                  :key="task.taskId"
+                  type="button"
+                  class="history-item"
+                  :class="{ active: extractionTask?.taskId === task.taskId }"
+                  @click="selectExtractionTask(task)">
+                  <el-tag size="small" :type="taskStatusTagType(task.status)">
+                    {{ taskStatusText(task.status) }}
+                  </el-tag>
+                  <span class="history-time">{{ formatTaskTime(task.createdAt) }}</span>
+                  <span class="history-meta">任务 {{ task.taskId }}</span>
+                  <span v-if="task.summary" class="history-meta">
+                    候选 {{ task.summary.candidateCount }} · 新建 {{ task.summary.createdCount }}
+                    · 无证据 {{ task.summary.rejected.length }}
+                  </span>
+                  <span v-else-if="task.status === 'FAILED'" class="history-meta history-fail">
+                    {{ task.failureReason ? failureReasonText(task.failureReason) : '抽取失败' }}
+                  </span>
+                  <span v-else class="history-meta">执行中</span>
+                </button>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
 
           <el-alert v-if="extractionTask.summary" class="mb8" type="info" :closable="false" show-icon
             :title="`规则基线抽取（${extractionTask.summary.extractorVersion}，非大模型）· 真实 AI 模型：${extractionTask.summary.modelStatus}`"
@@ -1020,6 +1093,52 @@ function formatTime(value: string | null): string {
 }
 
 .extract-fail {
+  color: var(--el-color-danger);
+}
+
+.extract-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.history-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-item:hover {
+  background: var(--el-fill-color-light);
+}
+
+.history-item.active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.history-time {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-meta {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.history-fail {
   color: var(--el-color-danger);
 }
 

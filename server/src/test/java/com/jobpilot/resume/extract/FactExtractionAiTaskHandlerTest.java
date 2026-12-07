@@ -68,8 +68,25 @@ class FactExtractionAiTaskHandlerTest {
                 "ai_unavailable", 0, NOW, NOW, null));
 
         assertThatThrownBy(() -> new FactExtractionAiTaskHandler(service).execute(task()))
-                .isInstanceOf(AiTaskFailureException.class)
-                .hasMessage("ai_unavailable");
+                .isInstanceOfSatisfying(AiTaskFailureException.class, ex -> {
+                    assertThat(ex.errorCode()).isEqualTo("ai_unavailable");
+                    assertThat(ex.retryable()).isTrue();
+                });
+    }
+
+    @Test
+    @DisplayName("确定性失败（未配置/输入非法）：标记不可重试")
+    void deterministicFailureIsNotRetryable() {
+        ResumeFactExtractionService service = mock(ResumeFactExtractionService.class);
+        when(service.start(USER, RESUME, VERSION)).thenReturn(FactExtractionTask.restored(
+                "fet_bad", USER, RESUME, VERSION, FactExtractionTask.Status.FAILED,
+                "not_configured", 0, NOW, NOW, null));
+
+        assertThatThrownBy(() -> new FactExtractionAiTaskHandler(service).execute(task()))
+                .isInstanceOfSatisfying(AiTaskFailureException.class, ex -> {
+                    assertThat(ex.errorCode()).isEqualTo("not_configured");
+                    assertThat(ex.retryable()).isFalse();
+                });
     }
 
     @Test

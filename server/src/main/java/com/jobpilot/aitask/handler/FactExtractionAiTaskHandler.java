@@ -46,9 +46,24 @@ public class FactExtractionAiTaskHandler implements AiTaskHandler {
         if (extraction.status() == FactExtractionTask.Status.FAILED) {
             // 业务失败：带真实原因（not_configured / ai_unavailable 等）抛给 worker，
             // 由它原样写入 ai_tasks.error_code，避免历史回放显示异常类名。
-            throw new AiTaskFailureException(extraction.failureReason());
+            String reason = extraction.failureReason();
+            throw new AiTaskFailureException(reason, isRetryable(reason));
         }
         return resultJson(extraction);
+    }
+
+    /**
+     * 确定性失败（配置/输入问题）重试不会成功；其余（网络、响应结构、内部错误）交给 worker 重试。
+     */
+    private static boolean isRetryable(String reason) {
+        if (reason == null) {
+            return true;
+        }
+        return switch (reason) {
+            case "not_configured", "extractor_unauthenticated",
+                    "invalid_resume_text", "resume_text_empty" -> false;
+            default -> true;
+        };
     }
 
     private Payload parse(String payloadJson) {

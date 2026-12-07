@@ -23,7 +23,9 @@ import com.jobpilot.common.exception.BusinessException;
  * <p>职责边界：
  * <ul>
  *   <li>只通过任务行的 userId 驱动业务，不读取 SecurityContext（新线程没有它，且会串号）；</li>
- *   <li>成功 → {@code completed + result_json}；异常 → 按 0..3 重试预算转 queued 或 failed；</li>
+ *   <li>成功 → {@code completed + result_json}；异常 → 按 0..3 重试预算转 queued 或 failed；
+ *       业务性不可恢复失败（{@link AiTaskFailureException#retryable()} = false）直接终态，
+ *       不消耗重试次数；</li>
  *   <li>所有状态写回都带 {@code locked_by + lease_generation}（fencing），
  *       租约已易主的迟到 worker 写入会被仓储拒绝；</li>
  *   <li>日志只记录任务 id / 类型 / 错误码，不记录 payload / result 原文。</li>
@@ -78,8 +80,11 @@ public class AiTaskExecutionService {
             }
         } catch (Exception ex) {
             String errorCode = classify(ex);
+            // 确定性业务失败（配置缺失/输入非法）重试不会成功：直接终态，不消耗重试预算。
+            int retryBudget = ex instanceof AiTaskFailureException failure && !failure.retryable()
+                    ? 0 : maxRetries;
             boolean written = repository.markFailedOrRetried(
-                    task, task.lockedBy(), errorCode, maxRetries, clock.instant());
+                    task, task.lockedBy(), errorCode, retryBudget, clock.instant());
             log.warn("ai task failed: taskId={} type={} error={} recorded={}",
                     task.id(), task.taskType().dbValue(), errorCode, written);
         }

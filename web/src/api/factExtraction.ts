@@ -74,17 +74,6 @@ export interface ExtractionTask {
   retryable?: boolean
 }
 
-/** 启动抽取（同步执行，返回终态任务）。 */
-export async function startFactExtraction(
-  resumeId: number,
-  versionId: number
-): Promise<ExtractionTask> {
-  return request<ExtractionTask>({
-    method: 'post',
-    url: `/resumes/${resumeId}/versions/${versionId}/fact-extraction`
-  })
-}
-
 // ------------------------------------------------------------------
 // MVP #13：异步抽取（ai_tasks）
 // ------------------------------------------------------------------
@@ -157,34 +146,6 @@ export async function retryFactExtraction(taskId: string): Promise<ExtractionTas
   })
 }
 
-// ------------------------------------------------------------------
-// E.5-E：抽取质量统计（透明计数，非准确率）
-// ------------------------------------------------------------------
-
-/** 按抽取器版本的累计计数（候选 = 通过校验 + 拒绝；通过校验 = 创建 + 去重跳过）。 */
-export interface ExtractorStats {
-  extractorVersion: string
-  taskCount: number
-  candidateCount: number
-  validCount: number
-  rejectedCount: number
-  createdCount: number
-}
-
-/** 质量统计（内存实时任务 + 已落库历史；jdbc 模式重启后仍可回放，透明计数）。 */
-export interface ExtractionStats {
-  taskCount: number
-  succeededCount: number
-  failedCount: number
-  retryFailures: number
-  byExtractor: ExtractorStats[]
-}
-
-/** 查询抽取质量统计（口径如实：合并内存与已落库历史，透明计数）。 */
-export async function getExtractionStats(): Promise<ExtractionStats> {
-  return request<ExtractionStats>({ method: 'get', url: '/fact-extraction-tasks/stats' })
-}
-
 /** 失败原因的展示文案（如实说明，不美化）。 */
 export function failureReasonText(reason: string): string {
   const map: Record<string, string> = {
@@ -194,7 +155,12 @@ export function failureReasonText(reason: string): string {
     ai_invalid_response: '内部 AI 服务响应结构异常',
     invalid_resume_text: '简历文本不合法',
     resume_text_empty: '简历文本为空',
-    internal_error: '服务内部错误（事务已回滚，未产生半成品事实）'
+    internal_error: '服务内部错误（事务已回滚，未产生半成品事实）',
+    lease_expired: '任务租约过期（服务重启或执行超时），已自动结束',
+    task_failed: '抽取失败（未提供具体原因）',
+    fact_extraction_failed: '抽取失败（历史任务未记录具体原因）',
+    interrupted: '任务被主动中止',
+    handler_not_found: '任务处理器未注册（服务端配置问题）'
   }
   return map[reason] ?? `抽取失败：${reason}`
 }
