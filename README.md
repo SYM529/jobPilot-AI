@@ -11,7 +11,7 @@ AI 求职工作台：把简历变成可核验的事实库，再基于事实做�
 - **简历管理**：PDF / DOCX / TXT 上传、文本提取、版本保留
 - **事实库（Claims）**：从简历抽取候选事实，逐条人工确认，每条都带原文定位和证据
 - **职位管理**：JD 粘贴或文件上传，字段标准化，保留原始文本
-- **职位匹配**：LLM 维度打分 + 程序加权，输出匹配理由和差距
+- **职位匹配**：规则提取要求 + 确定性加权（当前 `rules-mvp`，非大模型打分），输出匹配理由、覆盖率与差距
 - **求职材料**：定制简历、招呼语、HR 回复建议，生成内容强制引用已确认事实
 - **核验（Verifier）**：程序规则 + 可选 LLM 语义审查，三态输出，不伪造通过
 - **人工复核与审批**：内容变更后旧审批自动失效，审批单次消费
@@ -95,6 +95,8 @@ Copy-Item .env.example .env
 | `APP_AI_INTERNAL_SECRET` / `AI_INTERNAL_HMAC_SECRET` | **同一个**第 3 个随机值 |
 
 `APP_AUTH_*` 四项缺失时 Compose 会直接拒绝启动（fail-closed），这是有意设计。本地用 http，保持 `APP_AUTH_COOKIE_SECURE=false`；生产 https 必须改为 `true`。
+
+`.env` 里不需要填 `APP_MATCH_AI_*`：`docker-compose.yml` 默认给 server 注入 `APP_MATCH_AI_BASE_URL=http://ai:8000`，`APP_MATCH_AI_INTERNAL_SECRET` 默认继承 `APP_AI_INTERNAL_SECRET`。这两项缺失时「职位匹配」会以 503「未启用提取能力」失败——不是 AI 服务挂了。
 
 ### 2. 构建前端与后端产物
 

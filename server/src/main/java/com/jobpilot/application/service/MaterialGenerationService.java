@@ -227,6 +227,13 @@ public class MaterialGenerationService {
                 claimService.factsForGeneration(userId, application.resumeVersionId());
         if (facts.isEmpty()) {
             // D6：查询成功但确实没有可用事实 → 422；其余异常在上方自然传播（失败关闭）
+            // 未绑定简历版本时事实来源整体缺席，若仍提示「先去事实库确认」会把用户引向错处。
+            if (application.resumeVersionId() == null) {
+                throw new BusinessException(
+                        ApiErrorCode.NO_ADMISSIBLE_FACTS,
+                        "该申请未绑定简历版本，没有可用的事实来源；请先为该职位发起匹配，"
+                                + "再从匹配结果进入材料工作区（会绑定简历版本）");
+            }
             throw new BusinessException(ApiErrorCode.NO_ADMISSIBLE_FACTS, null);
         }
 
