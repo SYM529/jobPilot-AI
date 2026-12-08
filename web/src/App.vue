@@ -139,9 +139,6 @@ watch(
         <el-tag size="small" effect="plain" class="app-workflow-tag">
           人工操作 · 不自动投递
         </el-tag>
-        <span v-if="appStore.lastRequestId" class="app-request-id">
-          请求 ID：{{ appStore.lastRequestId }}
-        </span>
 
         <div v-if="authStore.authenticated" class="app-user">
           <span class="app-avatar">{{ userInitial }}</span>
@@ -257,15 +254,6 @@ watch(
 .app-nav-toggle {
   display: none;
   padding: 6px;
-}
-
-.app-request-id {
-  font-size: 12px;
-  color: var(--jp-text-muted);
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .app-user {
@@ -468,7 +456,6 @@ watch(
     display: inline-flex;
   }
 
-  .app-request-id,
   .app-workflow-tag,
   .app-user-name {
     display: none;
