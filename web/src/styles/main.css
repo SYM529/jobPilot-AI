@@ -1,8 +1,58 @@
+/* ============================================================
+ * JobPilot AI — 全局主题与基础样式
+ *
+ * 设计语言：现代 SaaS（墨绿主色 / 米白画布 / 暖白卡片 / 柔和阴影）。
+ * Element Plus 组件通过 CSS 变量统一换肤，页面无需逐个改组件。
+ * ============================================================ */
+
 :root {
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  line-height: 1.5;
-  color-scheme: light;
+  /* ---------- 品牌色（墨绿） ---------- */
+  --el-color-primary: #0f766e;
+  --el-color-primary-light-3: #579f99;
+  --el-color-primary-light-5: #87bab7;
+  --el-color-primary-light-7: #b7d6d4;
+  --el-color-primary-light-8: #cfe4e2;
+  --el-color-primary-light-9: #e7f1f0;
+  --el-color-primary-dark-2: #0c5e58;
+
+  /* ---------- 画布与文字（米白 / 暖灰） ---------- */
+  --el-bg-color: #fffdf9;
+  --el-bg-color-page: #f6f4ee;
+  --el-fill-color-light: #f6f4ee;
+  --el-fill-color-lighter: #faf8f3;
+  --el-text-color-primary: #1e2a27;
+  --el-text-color-regular: #37423e;
+  --el-text-color-secondary: #6f6a60;
+  --el-text-color-placeholder: #a8a29a;
+
+  /* ---------- 边框、圆角与阴影 ---------- */
+  --el-border-color: #e5e0d6;
+  --el-border-color-light: #eae6dd;
+  --el-border-color-lighter: #f0ece4;
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 8px;
+  --el-border-radius-round: 999px;
+  --el-box-shadow-light: 0 6px 24px rgba(30, 42, 39, 0.06);
+  --el-box-shadow: 0 14px 36px rgba(30, 42, 39, 0.1);
+  --el-font-size-base: 14px;
+  --el-font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans SC", "PingFang SC", "Microsoft YaHei",
+    sans-serif;
+
+  /* ---------- 设计令牌（业务侧复用） ---------- */
+  --jp-canvas: #f6f4ee;
+  --jp-surface: #fffdf9;
+  --jp-border: #eae6dd;
+  --jp-text: #1e2a27;
+  --jp-text-muted: #6f6a60;
+  --jp-primary: #0f766e;
+  --jp-primary-soft: #e7f1f0;
+  --jp-success: #15803d;
+  --jp-warning: #d97706;
+  --jp-danger: #dc2626;
+  --jp-radius-card: 16px;
+  --jp-shadow-card: 0 10px 30px rgba(30, 42, 39, 0.06);
+  --jp-shadow-hover: 0 18px 40px rgba(30, 42, 39, 0.12);
 }
 
 * {
@@ -18,19 +68,24 @@ body,
 }
 
 body {
-  background-color: var(--el-bg-color-page, #f5f7fa);
-  color: var(--el-text-color-primary, #303133);
+  background-color: var(--jp-canvas);
+  color: var(--jp-text);
+  font-family: var(--el-font-family);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* E.2-A2：基础排版。仅提供通用工具类，避免在组件里重复内联样式。 */
 h1,
 h2,
-h3 {
+h3,
+h4 {
   line-height: 1.3;
+  color: var(--jp-text);
 }
 
 a {
-  color: var(--el-color-primary);
+  color: var(--jp-primary);
   text-decoration: none;
 }
 
@@ -38,9 +93,522 @@ a:hover {
   text-decoration: underline;
 }
 
-/* 窄屏下让卡片占满宽度，避免出现横向滚动 */
+/* ---------- 滚动条 ---------- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d6d0c4;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #bdb6a8;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ============================================================
+ * 页面骨架（各视图共用的 .page / .page-head / .card-head）
+ * 使用 .app-main 前缀提高优先级，覆盖各组件里的旧尺寸。
+ * ============================================================ */
+
+.app-main .page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  animation: jp-fade-up 0.28s ease both;
+}
+
+@keyframes jp-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.app-main .page .page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+
+.app-main .page .page-title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--jp-text);
+}
+
+.app-main .page .page-sub {
+  margin: 0;
+  max-width: 820px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--jp-text-muted);
+}
+
+.app-main .page .page-card {
+  width: 100%;
+}
+
+.app-main .page .card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+  color: var(--jp-text);
+}
+
+/* ============================================================
+ * Element Plus 组件精修
+ * ============================================================ */
+
+/* 卡片 */
+.el-card {
+  border-radius: var(--jp-radius-card);
+  border: 1px solid var(--jp-border);
+  background: var(--jp-surface);
+  transition: box-shadow 0.22s ease, transform 0.22s ease,
+    border-color 0.22s ease;
+}
+
+.el-card.is-always-shadow {
+  box-shadow: var(--jp-shadow-card);
+}
+
+.el-card.is-hover-shadow:hover {
+  box-shadow: var(--jp-shadow-hover);
+  border-color: var(--el-color-primary-light-7);
+  transform: translateY(-2px);
+}
+
+.el-card__header {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--jp-border);
+  font-weight: 600;
+}
+
+.el-card__body {
+  padding: 20px;
+}
+
+/* 按钮 */
+.el-button {
+  border-radius: 10px;
+  font-weight: 500;
+  transition: transform 0.16s ease, box-shadow 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.el-button--primary:not(.is-link):not(.is-text) {
+  box-shadow: 0 6px 16px rgba(15, 118, 110, 0.22);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(15, 118, 110, 0.28);
+}
+
+.el-button--large {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 14px;
+}
+
+/* 按钮内联图标间距（AppIcon 为子组件根节点，用全局类避免 scoped 失效） */
+.btn-icon {
+  margin-right: 6px;
+}
+
+.btn-icon-right {
+  margin-left: 4px;
+}
+
+/* 输入框 */
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--el-border-color) inset;
+}
+
+.el-input__wrapper:hover,
+.el-select__wrapper:hover,
+.el-textarea__inner:hover {
+  box-shadow: 0 0 0 1px var(--el-color-primary-light-5) inset;
+}
+
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--jp-primary) inset,
+    0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--jp-primary) inset,
+    0 0 0 3px rgba(15, 118, 110, 0.14);
+}
+
+.el-input--large .el-input__wrapper {
+  padding: 1px 14px;
+}
+
+/* 表格 */
+.el-table {
+  --el-table-header-bg-color: #fbf9f4;
+  --el-table-header-text-color: #4a5350;
+  --el-table-row-hover-bg-color: #f0f7f5;
+  --el-table-border-color: var(--jp-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+  font-size: 12.5px;
+  letter-spacing: 0.02em;
+}
+
+.el-table .el-table__cell {
+  padding: 11px 0;
+}
+
+/* 标签 */
+.el-tag {
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+/* 提示块 */
+.el-alert {
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.el-alert__title {
+  font-weight: 600;
+}
+
+/* 对话框 / 抽屉 */
+.el-dialog {
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(17, 24, 39, 0.18);
+}
+
+.el-dialog__header {
+  padding: 20px 22px 12px;
+  font-weight: 600;
+}
+
+.el-dialog__body {
+  padding: 8px 22px 20px;
+}
+
+.el-drawer__header {
+  margin-bottom: 0;
+  padding: 18px 20px;
+  font-weight: 600;
+}
+
+/* 标签页 */
+.el-tabs__item {
+  font-weight: 500;
+}
+
+.el-tabs__item.is-active {
+  font-weight: 600;
+}
+
+/* 分页 */
+.el-pagination {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+
+/* 描述列表 */
+.el-descriptions__label.el-descriptions__cell.is-bordered-label {
+  color: var(--jp-text-muted);
+  font-weight: 500;
+}
+
+/* 空状态 */
+.el-empty {
+  padding: 28px 0;
+}
+
+.el-empty__description p {
+  color: var(--jp-text-muted);
+}
+
+/* 骨架屏 */
+.el-skeleton__item {
+  border-radius: 8px;
+}
+
+/* ============================================================
+ * 登录 / 注册（全屏分栏，不套应用外壳）
+ * ============================================================ */
+
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  background: var(--jp-canvas);
+}
+
+.auth-brand {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 56px 56px 44px;
+  color: #ffffff;
+  background: linear-gradient(150deg, #06231f 0%, #0b3b35 48%, #0f766e 100%);
+}
+
+.auth-brand::before,
+.auth-brand::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.auth-brand::before {
+  width: 420px;
+  height: 420px;
+  right: -140px;
+  top: -120px;
+}
+
+.auth-brand::after {
+  width: 300px;
+  height: 300px;
+  left: -110px;
+  bottom: -120px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.auth-brand-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.auth-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.auth-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.auth-card-sub {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--jp-text-muted);
+}
+
+.auth-brand-copy {
+  position: relative;
+  max-width: 520px;
+}
+
+.auth-brand-copy h1 {
+  margin: 0 0 16px;
+  font-size: clamp(30px, 3.2vw, 44px);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.auth-brand-copy p {
+  margin: 0 0 28px;
+  font-size: 15px;
+  line-height: 1.8;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.auth-points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-points li {
+  position: relative;
+  padding-left: 30px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.auth-points li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
+.auth-points li::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 8px;
+  width: 6px;
+  height: 3px;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: rotate(-45deg);
+}
+
+.auth-brand-foot {
+  position: relative;
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.auth-form-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 28px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 430px;
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(17, 24, 39, 0.1);
+}
+
+.auth-card--wide {
+  max-width: 470px;
+}
+
+.auth-card .el-card__header {
+  padding: 24px 26px 14px;
+  border-bottom: none;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.auth-card .el-card__body {
+  padding: 8px 26px 26px;
+}
+
+.auth-card .el-form-item {
+  margin-bottom: 18px;
+}
+
+.auth-card .el-form-item__label {
+  font-weight: 500;
+  color: var(--jp-text);
+}
+
+.auth-card .submit {
+  width: 100%;
+  height: 44px;
+  margin-top: 4px;
+  font-size: 14px;
+}
+
+.auth-card .auth-footer {
+  margin-top: 14px;
+  text-align: center;
+}
+
+.auth-card .auth-hint {
+  margin: 18px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--jp-text-muted);
+}
+
+.auth-card .auth-result {
+  margin-top: 12px;
+}
+
+.auth-card .auth-error-line {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .auth-page {
+    grid-template-columns: 1fr;
+  }
+
+  .auth-brand {
+    display: none;
+  }
+
+  .auth-form-wrap {
+    padding: 32px 16px;
+  }
+}
+
+/* ============================================================
+ * 响应式
+ * ============================================================ */
+
 @media (max-width: 768px) {
   .el-card {
     max-width: 100% !important;
+  }
+
+  .el-card__body {
+    padding: 16px;
+  }
+
+  .app-main .page .page-title {
+    font-size: 22px;
+  }
+
+  .el-pagination {
+    justify-content: center;
   }
 }
