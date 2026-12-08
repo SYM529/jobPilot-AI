@@ -204,6 +204,21 @@ public class MatchService {
             case "invalid_jd", "jd_text_empty" ->
                     new BusinessException(ApiErrorCode.BUSINESS_ERROR,
                             "职位描述无法用于提取要求，请补充更完整的 JD");
+            // E.4-A-FIX：503 的三种成因必须分开说明，否则用户会把"未启用能力"
+            // 误判成"密钥配错"，排查方向直接跑偏。消息只描述成因与处置方向，
+            // 不含密钥、地址或内部类名。
+            case "requirement_extractor_not_configured" ->
+                    new BusinessException(ApiErrorCode.DEPENDENCY_UNAVAILABLE,
+                            "匹配能力未启用：当前部署未配置职位要求提取（内部 AI 地址或密钥缺失）");
+            case "extractor_unauthenticated" ->
+                    new BusinessException(ApiErrorCode.DEPENDENCY_UNAVAILABLE,
+                            "内部 AI 调用鉴权失败：服务端与 AI 服务的内部密钥不一致");
+            case "ai_unavailable" ->
+                    new BusinessException(ApiErrorCode.DEPENDENCY_UNAVAILABLE,
+                            "无法连接 AI 服务，请稍后重试");
+            case "ai_invalid_response", "ai_offset_mismatch" ->
+                    new BusinessException(ApiErrorCode.DEPENDENCY_UNAVAILABLE,
+                            "AI 服务返回结果异常，未能生成可核验的匹配报告");
             default -> new BusinessException(ApiErrorCode.DEPENDENCY_UNAVAILABLE, null);
         };
     }
