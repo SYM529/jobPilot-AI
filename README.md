@@ -189,18 +189,18 @@ cd server; .\mvnw.cmd test; cd ..
 cd ai; python -m unittest discover -s tests; cd ..
 cd web; npm run build; cd ..
 
-# 前端静态回归（无需浏览器）
-cd web
-node scripts/check-routes.test.mjs
-node scripts/auth-copy.test.mjs
-node --experimental-strip-types scripts/session-refresh.test.mjs
-cd ..
+# 前端静态回归（纯 Node，无需浏览器；等价于分别跑下面 4 个脚本）
+cd web; npm test; cd ..
 
-# 需要本机 Chrome
-cd web; node scripts/q4-unload-race.test.mjs; cd ..
+# 需要本机 Chrome 与 playwright-cli（不进 CI 的本地脚手架）
+cd web
+node scripts/q4-browser-behavior.test.mjs
+node scripts/q4-unload-race.test.mjs
+node scripts/e20n-e2e.mjs     # 另需真实后端 + MySQL
+cd ..
 ```
 
-CI（`.github/workflows/ci.yml`）包含 4 个 job：后端（真实 MySQL 服务容器跑全量测试）、AI（unittest）、前端（typecheck + build）、Docker（构建镜像并校验 compose 配置）。
+CI（`.github/workflows/ci.yml`）包含 4 个 job：后端（真实 MySQL 服务容器跑全量测试）、AI（unittest）、前端（typecheck + build + `npm test` 静态回归）、Docker（构建镜像并校验 compose 配置）。
 
 ## 配置与安全
 
