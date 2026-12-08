@@ -13,12 +13,17 @@ Spring 只负责存储与编排，解析在此实现。
 的最小协议（`application/octet-stream`），不引入额外依赖。这是内部服务间契约，不对外暴露。
 
 本路由只做文本提取，不做语义字段识别，也不做任何外部网络访问或 LLM 调用。
+
+**鉴权**：与事实抽取等其他内部接口一致，要求内部 HMAC 签名
+（``app.core.internal_auth``）。未配置密钥时一律拒绝（fail-closed），
+不会出现"无签名也能解析"的旁路。
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
+from app.core.internal_auth import verify_and_consume
 from app.schemas.documents import ExtractResponse
 from app.services import document_extractor
 from app.services.document_extractor import DocumentExtractionError
@@ -54,6 +59,9 @@ async def extract_document(
     content = await request.body()
     if len(content) > document_extractor.MAX_FILE_BYTES:
         raise HTTPException(status_code=422, detail="file_too_large")
+
+    # 内部调用鉴权：签名覆盖请求体，必须在解析前完成（失败一律 503，不降级放行）
+    verify_and_consume(request.headers, request.method, request.url.path, content)
 
     try:
         text = document_extractor.extract(content, file_type)

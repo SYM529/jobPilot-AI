@@ -39,15 +39,16 @@ public class JdExtractionService {
     /**
      * 校验并提取 JD 文件文本。
      *
+     * @param userId           当前认证用户（内部调用签名覆盖该值）
      * @param originalFilename 客户端文件名（仅用于扩展名校验）
      * @param content          原始字节
      */
-    public JdText extract(String originalFilename, byte[] content) {
+    public JdText extract(long userId, String originalFilename, byte[] content) {
         // validate 会完成空文件/大小/扩展名/内容一致性校验（失败抛 400/415）
         ResumeUploadValidator.ValidatedUpload validated =
                 validator.validate(originalFilename, null, content);
         ResumeFileType type = validated.type();
-        ExtractionResult result = extractor.extract(content, type);
+        ExtractionResult result = extractor.extract(userId, content, type);
         if (!result.succeeded()) {
             log.warn("jd extraction failed type={} reason={}", type.extension(),
                     result.failureReason());
@@ -59,7 +60,7 @@ public class JdExtractionService {
     private static BusinessException mapFailure(String reason) {
         String normalized = reason == null ? "unknown" : reason;
         return switch (normalized) {
-            case "ai_unavailable", "ai_invalid_response" ->
+            case "ai_unavailable", "ai_invalid_response", "extractor_unauthenticated" ->
                     new BusinessException(ApiErrorCode.DEPENDENCY_UNAVAILABLE,
                             "文档解析服务暂时不可用，请稍后重试");
             case "extractor_disabled" ->

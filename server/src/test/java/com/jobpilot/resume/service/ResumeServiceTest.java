@@ -340,7 +340,7 @@ class ResumeServiceTest {
         ExtractionResult result = ExtractionResult.success("张三\n后端工程师");
 
         @Override
-        public ExtractionResult extract(byte[] content, ResumeFileType type) {
+        public ExtractionResult extract(long userId, byte[] content, ResumeFileType type) {
             calls.incrementAndGet();
             return result;
         }

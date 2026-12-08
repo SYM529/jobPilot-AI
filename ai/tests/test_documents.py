@@ -21,16 +21,30 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import uuid
 import zipfile
 
 import uvicorn
+from pydantic import SecretStr
 from pypdf import PdfReader, PdfWriter
 
+from app.core import internal_auth
+from app.core.config import settings
+from app.core.internal_auth import (
+    HEADER_NONCE,
+    HEADER_SIGNATURE,
+    HEADER_TIMESTAMP,
+    HEADER_USER_ID,
+    sign,
+)
 from app.main import app
 from app.services import document_extractor
 from app.services.document_extractor import DocumentExtractionError
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+TEST_SECRET = "e3a-test-secret-not-a-production-key"
+PATH = "/api/v1/documents/extract"
 
 
 # ---------------------------------------------------------------------------
@@ -274,9 +288,17 @@ class DocumentHttpTest(unittest.TestCase):
     server: uvicorn.Server
     thread: threading.Thread
     port: int
+    _enabled: bool
+    _secret: SecretStr | None
 
     @classmethod
     def setUpClass(cls) -> None:
+        cls._enabled = settings.internal_hmac_enabled
+        cls._secret = settings.internal_hmac_secret
+        settings.internal_hmac_enabled = True
+        settings.internal_hmac_secret = SecretStr(TEST_SECRET)
+        internal_auth.reset_nonces_for_tests()
+
         cls.port = _free_port()
         config = uvicorn.Config(app, host="127.0.0.1", port=cls.port,
                                 log_level="warning", access_log=False)
@@ -293,12 +315,30 @@ class DocumentHttpTest(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls.server.should_exit = True
         cls.thread.join(timeout=10)
+        settings.internal_hmac_enabled = cls._enabled
+        settings.internal_hmac_secret = cls._secret
+        internal_auth.reset_nonces_for_tests()
 
-    def _post(self, content: bytes, file_type: str) -> tuple[int, dict]:
+    def _post(self, content: bytes, file_type: str, *, signed: bool = True) -> tuple[int, dict]:
+        headers = {"Content-Type": "application/octet-stream"}
+        if signed:
+            timestamp = str(int(time.time()))
+            nonce = uuid.uuid4().hex
+            user_id = "7"
+            headers.update(
+                {
+                    HEADER_TIMESTAMP: timestamp,
+                    HEADER_NONCE: nonce,
+                    HEADER_USER_ID: user_id,
+                    HEADER_SIGNATURE: sign(
+                        TEST_SECRET, "POST", PATH, timestamp, nonce, content, user_id
+                    ),
+                }
+            )
         request = urllib.request.Request(
-            f"http://127.0.0.1:{self.port}/api/v1/documents/extract?fileType={file_type}",
+            f"http://127.0.0.1:{self.port}{PATH}?fileType={file_type}",
             data=content,
-            headers={"Content-Type": "application/octet-stream"},
+            headers=headers,
             method="POST",
         )
         try:
@@ -306,6 +346,11 @@ class DocumentHttpTest(unittest.TestCase):
                 return response.status, json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             return error.code, json.loads(error.read().decode("utf-8"))
+
+    def test_unsigned_request_is_rejected(self) -> None:
+        status, body = self._post(_minimal_docx(paragraphs=["张三"]), "docx", signed=False)
+        self.assertEqual(503, status)
+        self.assertEqual(9002, body["code"])
 
     def test_docx_returns_extracted_text(self) -> None:
         status, body = self._post(_minimal_docx(paragraphs=["张三", "后端工程师"]), "docx")

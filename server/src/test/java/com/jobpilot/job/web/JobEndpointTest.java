@@ -303,7 +303,7 @@ class JobEndpointTest {
     @DisplayName("JD 文件提取：200 返回文本与类型，不创建职位")
     void extractJdFile() throws Exception {
         byte[] content = "岗位职责：负责后端服务".getBytes(StandardCharsets.UTF_8);
-        when(jdExtractionService.extract("jd.txt", content))
+        when(jdExtractionService.extract(OWNER, "jd.txt", content))
                 .thenReturn(new JdExtractionService.JdText("岗位职责：负责后端服务", "txt"));
 
         mockMvc.perform(multipart("/api/v1/jobs/jd-extraction")

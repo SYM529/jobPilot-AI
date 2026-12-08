@@ -115,7 +115,7 @@ public class ResumeService {
     /** 解析并落状态：成功建版本，失败只改状态。 */
     private UploadOutcome parseNow(long userId, Resume resume, byte[] content,
             com.jobpilot.resume.domain.ResumeFileType type) {
-        ExtractionResult result = extractor.extract(content, type);
+        ExtractionResult result = extractor.extract(userId, content, type);
         if (!result.succeeded()) {
             // 只记录原因码，不记录解析文本/文件内容
             log.info("resume parse failed resumeId={} reason={}", resume.id(), result.failureReason());

@@ -83,7 +83,7 @@ public class JobController {
     @PostMapping(path = "/jd-extraction", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ApiResponse<JobDtos.JdExtraction> extractJd(
             @RequestPart("file") MultipartFile file, HttpServletRequest httpRequest) {
-        currentUserProvider.requireCurrentUserId();
+        long userId = currentUserProvider.requireCurrentUserId();
         byte[] content;
         try {
             content = file.getBytes();
@@ -91,7 +91,7 @@ public class JobController {
             throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT, "上传文件读取失败", ex);
         }
         JobDtos.JdExtraction result = JobDtos.JdExtraction.from(
-                jdExtractionService.extract(file.getOriginalFilename(), content));
+                jdExtractionService.extract(userId, file.getOriginalFilename(), content));
         return ApiResponse.ok(result, RequestIdFilter.currentRequestId(httpRequest));
     }
 

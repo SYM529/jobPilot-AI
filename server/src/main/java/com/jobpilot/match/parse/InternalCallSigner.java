@@ -31,9 +31,9 @@ import javax.crypto.spec.SecretKeySpec;
  * <p><b>为什么 userId 在签名范围内</b>：AI 服务据此把 userId 当作可信身份，
  * 若不在签名内，任何能构造请求的一方便可替换成别人的 userId。
  *
- * <p><b>为什么不复用简历解析的调用方式</b>：{@code /documents/extract} 是 E.3-A
- * 的既有内部接口、当时没有身份语义（不传 userId）；匹配接口需要可信身份，
- * 因此必须签名。两者差异已登记在未实现边界报告中，建议后续统一。
+ * <p><b>适用范围</b>：全部需要可信用户身份的内部接口（简历文本解析
+ * {@code /documents/extract}、事实抽取、需求抽取、匹配与生成等）统一使用本签名器，
+ * 不存在无签名的内部调用旁路。
  */
 public class InternalCallSigner {
 

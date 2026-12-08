@@ -39,10 +39,10 @@ class JdExtractionServiceTest {
     @DisplayName("合法 TXT：返回提取文本与文件类型")
     void extractsTextFromValidTxt() {
         byte[] content = "岗位职责：负责后端服务".getBytes(StandardCharsets.UTF_8);
-        when(extractor.extract(content, ResumeFileType.TXT))
+        when(extractor.extract(7L, content, ResumeFileType.TXT))
                 .thenReturn(ExtractionResult.success("岗位职责：负责后端服务"));
 
-        JdExtractionService.JdText result = service.extract("jd.txt", content);
+        JdExtractionService.JdText result = service.extract(7L, "jd.txt", content);
 
         assertThat(result.text()).isEqualTo("岗位职责：负责后端服务");
         assertThat(result.fileType()).isEqualTo("txt");
@@ -53,7 +53,7 @@ class JdExtractionServiceTest {
     void rejectsUnsupportedExtension() {
         byte[] content = "not a jd".getBytes(StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> service.extract("jd.rtf", content))
+        assertThatThrownBy(() -> service.extract(7L, "jd.rtf", content))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
                         .isEqualTo(ApiErrorCode.UNSUPPORTED_MEDIA_TYPE));
@@ -65,7 +65,7 @@ class JdExtractionServiceTest {
     void rejectsContentMismatch() {
         byte[] content = "plain text pretending to be pdf".getBytes(StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> service.extract("jd.pdf", content))
+        assertThatThrownBy(() -> service.extract(7L, "jd.pdf", content))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
                         .isEqualTo(ApiErrorCode.UNSUPPORTED_MEDIA_TYPE));
@@ -76,10 +76,10 @@ class JdExtractionServiceTest {
     @DisplayName("空文本：422，且给出可理解原因")
     void mapsEmptyTextToBusinessError() {
         byte[] content = "   ".getBytes(StandardCharsets.UTF_8);
-        when(extractor.extract(content, ResumeFileType.TXT))
+        when(extractor.extract(7L, content, ResumeFileType.TXT))
                 .thenReturn(ExtractionResult.failure("empty_text"));
 
-        assertThatThrownBy(() -> service.extract("jd.txt", content))
+        assertThatThrownBy(() -> service.extract(7L, "jd.txt", content))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> {
                     BusinessException business = (BusinessException) ex;
@@ -92,10 +92,10 @@ class JdExtractionServiceTest {
     @DisplayName("AI 解析不可用：503，不伪装成功")
     void mapsAiUnavailableToDependencyUnavailable() {
         byte[] content = "岗位职责".getBytes(StandardCharsets.UTF_8);
-        when(extractor.extract(content, ResumeFileType.TXT))
+        when(extractor.extract(7L, content, ResumeFileType.TXT))
                 .thenReturn(ExtractionResult.failure("ai_unavailable"));
 
-        assertThatThrownBy(() -> service.extract("jd.txt", content))
+        assertThatThrownBy(() -> service.extract(7L, "jd.txt", content))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
                         .isEqualTo(ApiErrorCode.DEPENDENCY_UNAVAILABLE));
