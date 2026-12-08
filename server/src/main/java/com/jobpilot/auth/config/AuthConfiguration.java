@@ -75,6 +75,15 @@ public class AuthConfiguration {
     }
 
     /**
+     * 登录失败限流器（E.2-C2-b 加固）。无条件注册：即使认证未装配，
+     * 端点仍以 503 拒绝，限流器不会成为额外依赖。
+     */
+    @Bean
+    public com.jobpilot.auth.login.LoginAttemptLimiter loginAttemptLimiter() {
+        return new com.jobpilot.auth.login.LoginAttemptLimiter();
+    }
+
+    /**
      * 密码哈希器（E.2-C2-b）。不依赖 JWT 配置，无条件注册——它只在被显式调用时才消耗算力，
      * 注册本身无副作用。全应用<b>只有这一个</b> {@code PasswordHasher} Bean，
      * 密码哈希逻辑不允许在别处复制。

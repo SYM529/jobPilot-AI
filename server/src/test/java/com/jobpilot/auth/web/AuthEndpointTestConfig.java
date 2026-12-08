@@ -83,6 +83,13 @@ public class AuthEndpointTestConfig {
         return new Argon2PasswordHasher();
     }
 
+    /** 端点功能测试不验证限流阈值（由 LoginAttemptLimiterTest 覆盖），给足余量避免相互干扰。 */
+    @Bean
+    public com.jobpilot.auth.login.LoginAttemptLimiter loginAttemptLimiter() {
+        return new com.jobpilot.auth.login.LoginAttemptLimiter(
+                1000, java.time.Duration.ofMinutes(5), Clock.systemUTC());
+    }
+
     @Bean
     public AuthProperties authProperties() {
         AuthProperties properties = new AuthProperties();

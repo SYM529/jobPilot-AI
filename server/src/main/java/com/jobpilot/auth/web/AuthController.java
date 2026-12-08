@@ -11,12 +11,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.jobpilot.auth.login.AuthService;
+import com.jobpilot.auth.login.LoginAttemptLimiter;
 import com.jobpilot.auth.login.LoginResult;
 import com.jobpilot.auth.config.AuthProperties;
 import com.jobpilot.common.api.ApiErrorCode;
 import com.jobpilot.common.api.ApiResponse;
 import com.jobpilot.common.exception.BusinessException;
 import com.jobpilot.common.web.RequestIdFilter;
+import com.jobpilot.user.domain.Emails;
 import com.jobpilot.user.service.CurrentUserProvider;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -59,14 +61,18 @@ public class AuthController {
 
     private final CurrentUserProvider currentUserProvider;
 
+    private final LoginAttemptLimiter loginAttemptLimiter;
+
     private final boolean secureCookie;
 
     public AuthController(
             ObjectProvider<AuthService> authServiceProvider,
             CurrentUserProvider currentUserProvider,
+            LoginAttemptLimiter loginAttemptLimiter,
             AuthProperties authProperties) {
         this.authServiceProvider = authServiceProvider;
         this.currentUserProvider = currentUserProvider;
+        this.loginAttemptLimiter = loginAttemptLimiter;
         this.secureCookie = authProperties.getCookie().isSecure();
     }
 
@@ -88,7 +94,26 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
-        LoginResult result = requireAuthService().login(request.email(), request.password());
+        AuthService authService = requireAuthService();
+
+        // 应用层滑动窗口：只按失败计数，成功登录清零；达到上限直接 429
+        String limiterKey = LoginAttemptLimiter.key(
+                Emails.normalize(request.email()), clientIp(httpRequest));
+        if (loginAttemptLimiter.isBlocked(limiterKey)) {
+            throw new BusinessException(ApiErrorCode.TOO_MANY_LOGIN_ATTEMPTS, null);
+        }
+
+        LoginResult result;
+        try {
+            result = authService.login(request.email(), request.password());
+        } catch (BusinessException ex) {
+            if (ex.errorCode() == ApiErrorCode.INVALID_CREDENTIALS) {
+                loginAttemptLimiter.recordFailure(limiterKey);
+            }
+            throw ex;
+        }
+        loginAttemptLimiter.reset(limiterKey);
+
         httpResponse.addHeader(
                 HttpHeaders.SET_COOKIE, RefreshCookieWriter.issuedCookie(result.refreshToken(), secureCookie));
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -140,5 +165,17 @@ public class AuthController {
         requireAuthService().logoutAll(userId);
         httpResponse.addHeader(HttpHeaders.SET_COOKIE, RefreshCookieWriter.clearedCookie(secureCookie));
         return ResponseEntity.ok(ApiResponse.ok(RequestIdFilter.currentRequestId(httpRequest)));
+    }
+
+    /**
+     * 客户端 IP：Nginx 会把真实来源写入 {@code X-Real-IP}（并覆盖客户端伪造的同名头）；
+     * 直连（本地开发/测试）时回退到 socket 地址。
+     */
+    private static String clientIp(HttpServletRequest request) {
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp;
+        }
+        return request.getRemoteAddr();
     }
 }

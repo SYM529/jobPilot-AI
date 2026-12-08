@@ -363,6 +363,18 @@ public enum ApiErrorCode {
      */
     EXTRACTION_RETRY_EXHAUSTED(42205, "抽取失败重试次数已达上限", HttpStatus.UNPROCESSABLE_ENTITY),
 
+    /**
+     * 登录失败次数过多（应用层滑动窗口限流）。429xx / 01
+     *
+     * <p>按「规范化邮箱 + 客户端 IP」计数，窗口内失败达到上限后拒绝新的登录尝试，
+     * 防止在线暴力破解。429 表示"当前不允许，稍后可重试"（区别于 401 的凭据错误）。
+     *
+     * <p><b>边界</b>：计数在单实例内存中，多实例部署时各实例独立计数；
+     * 需要跨实例一致限流时应在网关层（Nginx/API Gateway）追加 `limit_req`。
+     */
+    TOO_MANY_LOGIN_ATTEMPTS(42901, "登录尝试过于频繁，请稍后再试",
+            HttpStatus.TOO_MANY_REQUESTS),
+
     /** 未预期异常：对外只给通用消息，细节仅进服务端日志。500xx / 01 */
     INTERNAL_ERROR(50001, "服务内部错误", HttpStatus.INTERNAL_SERVER_ERROR),
 
