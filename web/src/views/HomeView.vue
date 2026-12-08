@@ -504,12 +504,12 @@ onMounted(async () => {
             <span>后端连通性</span>
           </div>
         </template>
-        <el-descriptions v-if="health" :column="1" border size="small">
+        <el-descriptions v-if="health" :column="1" border size="small" class="health-desc">
           <el-descriptions-item label="状态">{{ health.status }}</el-descriptions-item>
           <el-descriptions-item label="服务名">{{ health.service }}</el-descriptions-item>
           <el-descriptions-item label="服务端时间（UTC）">{{ health.time }}</el-descriptions-item>
         </el-descriptions>
-        <el-descriptions v-if="readiness" :column="1" border size="small" class="mt8">
+        <el-descriptions v-if="readiness" :column="1" border size="small" class="mt8 health-desc">
           <el-descriptions-item label="就绪状态">{{ readiness.status }}</el-descriptions-item>
           <el-descriptions-item label="检查时间（UTC）">{{ readiness.checkedAt }}</el-descriptions-item>
           <el-descriptions-item v-for="check in readiness.checks" :key="check.name"
@@ -689,6 +689,17 @@ onMounted(async () => {
 
 .mt8 {
   margin-top: 8px;
+}
+
+/**
+ * 健康检查的两张 descriptions 上下叠放：标签列宽度按各自内容自适应，
+ * 于是第二张的「就绪状态 / database / ai」会把标签列压窄，两组值列对不齐。
+ * 这里给两者同一个固定标签宽度（border 模式下标签是 th，需同时给 width 与 min-width，
+ * 否则 table-layout:auto 仍可能按内容回收）。
+ */
+.health-desc :deep(.el-descriptions__label) {
+  width: 180px;
+  min-width: 180px;
 }
 
 .mt12 {
