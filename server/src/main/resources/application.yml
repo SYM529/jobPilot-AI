@@ -10,7 +10,8 @@ spring:
   #   · connectionTimeZone=SERVER：服务器时区固定 +00:00，应用不自行换算
   #   · allowPublicKeyRetrieval=true / useSSL=false：
   #     【仅限本地 Docker 开发环境】caching_sha2_password 非 TLS 连接所需；
-  #     生产必须启用 TLS 并移除 allowPublicKeyRetrieval（ADR-003 §4 待决策项）
+  #     生产必须激活 prod profile（application-prod.yml）覆盖本 URL 为 TLS 连接
+  #     （sslMode=VERIFY_CA + 服务端 CA truststore），且不启用 allowPublicKeyRetrieval。
   #   · URL 中不含用户名/密码；凭据仅来自环境变量，且不设默认值（缺失即启动失败）
   # ------------------------------------------------------------
   datasource:
@@ -34,6 +35,10 @@ spring:
 #   · 非法取值在绑定阶段失败（app.persistence.mode 只允许 memory|jdbc）
 # ------------------------------------------------------------
 app:
+  # P2-4：登录失败限流存储：memory（默认，单实例内存）| jdbc（MySQL login_attempts，多实例共享）
+  auth:
+    login-limiter:
+      mode: ${APP_AUTH_LOGIN_LIMITER_MODE:memory}
   persistence:
     # 运行期可通过 APP_PERSISTENCE_MODE 覆盖；默认 memory 保持测试与本地最小启动不变。
     # 容器部署在 docker-compose 中显式切到 jdbc（材料版本/引用/审批/ai_tasks 落库）。
@@ -54,17 +59,41 @@ server:
   port: 8080
   shutdown: graceful
 
+# ------------------------------------------------------------
+# P2-2：可观测性（Actuator + Micrometer/Prometheus）
+#   · /actuator/health（含 liveness/readiness 探针）、/actuator/info、
+#     /actuator/metrics、/actuator/prometheus（Prometheus 抓取端点）。
+#   · 仅暴露在 server 容器端口 8080（Compose 只映射到本机 127.0.0.1:8081；
+#     Nginx 只反代 /api/，不对外暴露 /actuator）。
+#   · http.server.requests 开启直方图 + SLO 分桶，供 histogram_quantile 计算 P95/P99。
+# ------------------------------------------------------------
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       probes:
         enabled: true
       show-details: never
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 100ms,500ms,1s,3s
 
 logging:
   level:
     root: INFO
+  # P2-2 结构化日志：Spring Boot 内置 ECS JSON（每行一个 JSON，自动带上 MDC 中的 requestId）。
+  # 可用 APP_LOG_FORMAT 覆盖（ecs | logstash | gelf）。
+  structured:
+    format:
+      console: ${APP_LOG_FORMAT:ecs}
+  # 文本模式（如本地单元测试不加载结构化格式时）也把 requestId 带进每行日志
+  pattern:
+    level: "%5p [%X{requestId:-}]"

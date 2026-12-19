@@ -10,10 +10,12 @@ import {
   causeLabels,
   completionSourceText,
   editApplicationContent,
+  exportApplicationVersion,
   generateMaterial,
   getApplication,
   getApplicationVersion,
   getApplicationTimeline,
+  getInterviewPrep,
   getVersionTrace,
   getVersionDiff,
   isVersionLimitError,
@@ -30,6 +32,7 @@ import {
   type ApplicationVersionView,
   type CurrentVersionPointer,
   type GenerationRefView,
+  type InterviewPrep,
   type MaterialTrace,
   type TimelineEvent,
   type VersionDiff
@@ -41,6 +44,7 @@ import {
   type EvidenceLocation
 } from '../api/claims'
 import { listJobs, type JobSummary } from '../api/jobs'
+import { listMatches, type MatchSummary } from '../api/matches'
 import ApprovalPanel from '../components/ApprovalPanel.vue'
 import VerificationPanel from '../components/VerificationPanel.vue'
 
@@ -73,12 +77,22 @@ const versions = ref<ApplicationVersionView[]>([])
 const refs = ref<GenerationRefView[]>([])
 const refsLoading = ref(false)
 const jobs = ref<JobSummary[]>([])
+/** 当前职位的最新匹配记录（JD 优化的命中信息源；无匹配时为 null）。 */
+const latestMatch = ref<MatchSummary | null>(null)
 
 const editing = ref(false)
 const editKind = ref('resume')
 const editText = ref('')
 const editNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
 const generating = ref(false)
+/** 导出进行中（'docx' | 'pdf' | null）。 */
+const exporting = ref<'docx' | 'pdf' | null>(null)
+const exportNotice = ref<{ type: 'success' | 'error'; text: string } | null>(null)
+/** 面试准备弹窗状态（P1-4，只读）。 */
+const prepVisible = ref(false)
+const prepLoading = ref(false)
+const prepError = ref<string | null>(null)
+const prep = ref<InterviewPrep | null>(null)
 const genNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
 /** HR 最新消息（不可信输入，仅 reply 使用；不回显、不自动发送）。 */
 const hrMessage = ref('')
@@ -172,6 +186,7 @@ async function loadAll(): Promise<void> {
   try {
     detail.value = await getApplication(applicationId.value!)
     versions.value = await listApplicationVersions(applicationId.value!)
+    await loadLatestMatch()
     await loadCurrentPointers()
     await loadRefs()
     await loadApprovals()
@@ -183,6 +198,21 @@ async function loadAll(): Promise<void> {
       pageState.value = 'error'
       pageError.value = error instanceof ApiError ? error.toDisplayText() : '申请详情加载失败'
     }
+  }
+}
+
+/**
+ * 加载当前职位的最新匹配记录，作为 JD 定向优化的命中信息源。
+ * 失败不阻塞详情页——只是"JD 优化"入口不可用，并如实展示原因。
+ */
+async function loadLatestMatch(): Promise<void> {
+  latestMatch.value = null
+  if (detail.value === null) return
+  try {
+    const page = await listMatches({ jobId: detail.value.jobId, pageSize: 1 })
+    latestMatch.value = page.items[0] ?? null
+  } catch {
+    // 匹配列表不可达时保持 null，不伪造可用匹配
   }
 }
 
@@ -494,6 +524,101 @@ async function generateDraft(): Promise<void> {
   }
 }
 
+/**
+ * 打开面试准备（P1-4）：基于已确认事实 + 该职位最新匹配报告的确定性问答草稿。
+ * 只读、不修改任何材料/事实；无匹配报告时服务端返回 404，页面如实提示。
+ */
+async function openInterviewPrep(): Promise<void> {
+  if (applicationId.value === null || prepLoading.value) return
+  prepVisible.value = true
+  prepLoading.value = true
+  prepError.value = null
+  prep.value = null
+  try {
+    prep.value = await getInterviewPrep(applicationId.value)
+  } catch (error) {
+    prepError.value = error instanceof ApiError ? error.toDisplayText() : '面试准备加载失败'
+  } finally {
+    prepLoading.value = false
+  }
+}
+
+/**
+ * 导出当前材料版本（ATS 友好 DOCX / PDF）。
+ * 内容来自服务端落库的当前版本原文，导出只做排版包装；文件名按 kind + 版本号。
+ */
+async function exportCurrentVersion(format: 'docx' | 'pdf'): Promise<void> {
+  if (applicationId.value === null || currentVersion.value === null || exporting.value !== null) return
+  exporting.value = format
+  exportNotice.value = null
+  try {
+    const blob = await exportApplicationVersion(applicationId.value, currentVersion.value.id, format)
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = `jobpilot-${currentVersion.value.kind}-v${currentVersion.value.versionNo}.${format}`
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    URL.revokeObjectURL(url)
+    exportNotice.value = {
+      type: 'success',
+      text: `已导出 v${currentVersion.value.versionNo} ${format.toUpperCase()}（内容来自服务端当前版本原文，未改写）。`
+    }
+  } catch (error) {
+    exportNotice.value = {
+      type: 'error',
+      text: error instanceof ApiError ? error.toDisplayText() : '导出失败，请稍后重试'
+    }
+  } finally {
+    exporting.value = null
+  }
+}
+
+/**
+ * JD 定向优化：按既有匹配报告重排事实 + 标注命中 + 匹配摘要，生成一份新的简历草稿。
+ * 事实原文逐字保留（服务端保证），这里只传 jdTailored=true 与 matchId。
+ */
+async function generateJdTailored(): Promise<void> {
+  if (applicationId.value === null || generating.value) return
+  if (latestMatch.value === null) {
+    genNotice.value = { type: 'error', text: '当前职位没有匹配记录，无法做 JD 定向优化；请先发起匹配。' }
+    return
+  }
+  generating.value = true
+  genNotice.value = null
+  try {
+    const outcome = await generateMaterial(
+      applicationId.value,
+      'resume',
+      latestMatch.value.id,
+      undefined,
+      true
+    )
+    versions.value = await listApplicationVersions(applicationId.value)
+    await loadCurrentPointers()
+    editText.value = outcome.content
+    editNotice.value = null
+    genNotice.value = {
+      type: 'success',
+      text: `已生成 v${outcome.versionNo} JD 优化草稿（${outcome.generator}）。`
+        + '事实原文未改写，仅按 JD 相关度重排并标注命中；草稿不等于批准，请核对后审批。'
+    }
+    await loadRefs()
+  } catch (error) {
+    genNotice.value = {
+      type: 'error',
+      text: isVersionLimitError(error)
+        ? '该材料类型的版本已达上限（50 个），无法继续生成。'
+        : error instanceof ApiError
+          ? error.toDisplayText()
+          : 'JD 优化生成失败；未创建任何材料版本'
+    }
+  } finally {
+    generating.value = false
+  }
+}
+
 async function saveEdit(): Promise<void> {
   if (applicationId.value === null || editing.value) return
   if (editText.value.trim().length === 0) {
@@ -624,6 +749,15 @@ async function saveEdit(): Promise<void> {
             服务端指针 ID #{{ currentVersion.id }}，generator: {{ currentVersion.generator ?? '—' }}）·
             内容哈希 {{ currentVersion.contentHash.slice(0, 16) }}…
           </p>
+          <div class="actions mt8">
+            <el-button size="small" :loading="exporting === 'docx'" :disabled="exporting !== null"
+              @click="exportCurrentVersion('docx')">导出 DOCX</el-button>
+            <el-button size="small" :loading="exporting === 'pdf'" :disabled="exporting !== null"
+              @click="exportCurrentVersion('pdf')">导出 PDF</el-button>
+            <span class="hint">ATS 友好：线性纯文本，原文不改写</span>
+          </div>
+          <el-alert v-if="exportNotice" class="mt8" :type="exportNotice.type" :closable="false" show-icon
+            :title="exportNotice.text" />
           <el-input v-model="editText" type="textarea" :rows="10" maxlength="200000" show-word-limit
             placeholder="申请材料正文" />
           <template v-if="editKind === 'reply'">
@@ -643,10 +777,29 @@ async function saveEdit(): Promise<void> {
             <el-button :loading="generating" :disabled="editing" @click="generateDraft">
               生成草稿（规则模板）
             </el-button>
+            <el-button v-if="editKind === 'resume'" type="success" plain
+              :loading="generating" :disabled="editing || latestMatch === null"
+              @click="generateJdTailored">
+              按 JD 优化简历
+            </el-button>
+            <el-button type="primary" plain :loading="prepLoading"
+              :disabled="editing || generating" @click="openInterviewPrep">
+              面试准备
+            </el-button>
           </div>
           <p class="hint mt8">
             生成草稿使用你已确认的事实（本地规则模板，非大模型）；没有可用事实时会被拒绝（不产生版本）。
             生成成功只代表草稿，仍需你核对与人工审批。
+          </p>
+          <p v-if="editKind === 'resume'" class="hint">
+            <template v-if="latestMatch">
+              按 JD 优化：依据该职位的匹配报告（#{{ latestMatch.id }}，{{ latestMatch.verdict }}），
+              将已确认事实按 JD 相关度重排并标注命中要求与关键词，附匹配摘要。
+              <strong>事实原文逐字保留，不改写、不新增</strong>；生成后仍需人工核对与审批。
+            </template>
+            <template v-else>
+              当前职位暂无匹配记录——先到「职位匹配」发起匹配，才能按 JD 优化简历。
+            </template>
           </p>
           <el-alert v-if="genNotice" class="mt8" :type="genNotice.type" :closable="false" show-icon
             :title="genNotice.text" />
@@ -1035,6 +1188,34 @@ async function saveEdit(): Promise<void> {
           </template>
         </div>
       </el-drawer>
+
+      <!-- 面试准备弹窗（P1-4）：基于已确认事实 + 最新匹配报告，只读 -->
+      <el-dialog v-model="prepVisible" width="680px" title="面试准备（基于已确认事实）">
+        <div v-loading="prepLoading" style="min-height: 80px">
+          <el-alert v-if="prepError" type="error" :closable="false" show-icon :title="prepError" />
+          <template v-else-if="prep">
+            <p class="hint">
+              职位：{{ prep.jobTitle }}（{{ prep.company }}） · 匹配 #{{ prep.matchId }} ·
+              判定 {{ prep.verdict }} · 分数 {{ prep.scoreText }} ·
+              共 {{ prep.questionCount }} 题（事实支撑 {{ prep.factBasedCount }} / 差距 {{ prep.gapCount }}）
+            </p>
+            <el-card v-for="(item, idx) in prep.questions" :key="item.requirementId"
+              shadow="never" class="prep-item">
+              <div class="prep-head">
+                <el-tag size="small" :type="item.kind === 'fact_based' ? 'success' : 'warning'">
+                  {{ item.kind === 'fact_based' ? '事实支撑' : '差距题' }}
+                </el-tag>
+                <span class="prep-q">{{ idx + 1 }}. {{ item.question }}</span>
+              </div>
+              <p v-for="f in item.facts" :key="f.claimId ?? f.text" class="hint prep-fact">
+                可用事实：{{ f.text }}<template v-if="f.claimId">（{{ f.claimId }}）</template>
+              </p>
+              <p class="hint">{{ item.starHint }}</p>
+            </el-card>
+            <p class="hint mt8">{{ prep.notice }}</p>
+          </template>
+        </div>
+      </el-dialog>
     </template>
   </section>
 </template>
@@ -1207,5 +1388,25 @@ async function saveEdit(): Promise<void> {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.prep-item {
+  margin-bottom: 10px;
+}
+
+.prep-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.prep-q {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.prep-fact {
+  margin: 4px 0 0;
 }
 </style>

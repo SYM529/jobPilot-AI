@@ -19,9 +19,10 @@ import com.jobpilot.resume.domain.ResumeFileType;
 public interface ResumeTextExtractor {
 
     /**
+     * @param userId  当前认证用户（内部调用签名覆盖该值，AI 服务据此建立可信身份）
      * @param content 原始字节（调用方已校验过类型一致性）
      * @param type    文件类型
      * @return 成功（含非空文本）或失败（含机器可读原因，不含简历正文）
      */
-    ExtractionResult extract(byte[] content, ResumeFileType type);
+    ExtractionResult extract(long userId, byte[] content, ResumeFileType type);
 }

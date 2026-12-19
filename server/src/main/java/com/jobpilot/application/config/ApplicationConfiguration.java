@@ -21,6 +21,7 @@ import com.jobpilot.application.service.ApplicationService;
 import com.jobpilot.application.service.ApplicationTrackingService;
 import com.jobpilot.application.service.LocalTemplateMaterialGenerator;
 import com.jobpilot.application.service.MaterialContentAssembler;
+import com.jobpilot.application.service.MaterialExportService;
 import com.jobpilot.application.service.MaterialGenerationService;
 import com.jobpilot.application.service.MaterialGenerator;
 import com.jobpilot.application.service.MaterialsOverviewService;
@@ -115,6 +116,7 @@ public class ApplicationConfiguration {
             ClaimService claimService,
             ApplicationMaterialRepository applicationMaterialRepository,
             MaterialGenerator materialGenerator,
+            com.jobpilot.match.service.MatchReportCodec matchReportCodec,
             PlatformTransactionManager transactionManager,
             @Value("${app.persistence.mode:memory}") String persistenceMode) {
         // AI 选择在准备阶段（事务外）；只有提交阶段写库，需要开启事务。
@@ -124,7 +126,10 @@ public class ApplicationConfiguration {
         return new MaterialGenerationService(
                 applicationRepository, jobRepository, resumeVersionRepository,
                 jobMatchRepository, claimService, applicationMaterialRepository,
-                materialGenerator, new MaterialContentAssembler(), transactions);
+                materialGenerator, new MaterialContentAssembler(),
+                new com.jobpilot.application.service.JdTailoringService(),
+                matchReportCodec,
+                transactions);
     }
 
     @Bean
@@ -166,7 +171,9 @@ public class ApplicationConfiguration {
             prefix = "app.verification", name = "semantic-reviewer",
             havingValue = VerificationProperties.REVIEWER_LLM)
     public SemanticReviewer llmSemanticReviewer(
-            AiServiceProperties properties, RestClient aiServiceRestClient) {
+            AiServiceProperties properties, RestClient aiServiceRestClient,
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            com.jobpilot.ai.credential.AiCredentialResolver credentialResolver) {
         if (properties.getBaseUrl() == null || properties.getBaseUrl().isBlank()) {
             throw new IllegalStateException(
                     "app.verification.semantic-reviewer=llm 需要配置 app.ai.base-url（不静默降级）");
@@ -178,7 +185,7 @@ public class ApplicationConfiguration {
         }
         InternalCallSigner signer =
                 new InternalCallSigner(properties.getInternalSecret(), Clock.systemUTC());
-        return new LlmSemanticReviewer(properties, aiServiceRestClient, signer);
+        return new LlmSemanticReviewer(properties, aiServiceRestClient, signer, credentialResolver);
     }
 
     @Bean
@@ -224,5 +231,40 @@ public class ApplicationConfiguration {
                 applicationRepository, applicationMaterialRepository,
                 approvalRepository, approvalAuditRepository,
                 applicationProgressAuditLog, Clock.systemUTC());
+    }
+
+    /**
+     * 材料版本导出（P0-1）：DOCX（POI）/ PDF（PDFBox + 内嵌 Noto Sans CJK），
+     * 只做排版包装、不改写原文。无状态，单例即可。
+     */
+    @Bean
+    public MaterialExportService materialExportService() {
+        return new MaterialExportService();
+    }
+
+    /**
+     * 面试准备（P1-4）：基于已确认事实 + 既有匹配报告的确定性问答草稿（只读，不落库）。
+     */
+    @Bean
+    public com.jobpilot.application.service.InterviewPrepService interviewPrepService(
+            com.jobpilot.application.repository.ApplicationRepository applicationRepository,
+            JobRepository jobRepository,
+            JobMatchRepository jobMatchRepository,
+            com.jobpilot.match.service.MatchReportCodec matchReportCodec,
+            ClaimService claimService) {
+        return new com.jobpilot.application.service.InterviewPrepService(
+                applicationRepository, jobRepository, jobMatchRepository,
+                matchReportCodec, claimService);
+    }
+
+    /**
+     * 投递跟进提醒 + 结果复盘（P1-5）：只读派生，不修改任何申请状态。
+     */
+    @Bean
+    public com.jobpilot.application.service.FollowUpService followUpService(
+            com.jobpilot.application.repository.ApplicationRepository applicationRepository,
+            JobRepository jobRepository) {
+        return new com.jobpilot.application.service.FollowUpService(
+                applicationRepository, jobRepository, Clock.systemUTC());
     }
 }

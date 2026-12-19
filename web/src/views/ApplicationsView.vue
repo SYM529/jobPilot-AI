@@ -9,6 +9,7 @@ import {
   causeLabels,
   completionSourceText,
   ensureApplicationForJob,
+  getFollowUpReview,
   kindLabels,
   listApplications,
   listMaterialsOverview,
@@ -16,6 +17,7 @@ import {
   materialApprovalText,
   statusLabels,
   type ApplicationSummary,
+  type FollowUpReview,
   type MaterialOverview
 } from '../api/applications'
 import { listJobs, type JobSummary } from '../api/jobs'
@@ -47,6 +49,10 @@ const overview = ref<MaterialOverview[]>([])
 const overviewError = ref<string | null>(null)
 const listLoading = ref(false)
 const listError = ref<string | null>(null)
+
+/** 跟进提醒 + 结果复盘（P1-5，只读派生）。 */
+const followUp = ref<FollowUpReview | null>(null)
+const followUpError = ref<string | null>(null)
 
 /** 是否从 /materials 别名进入（同一组件，仅标题/说明不同）。 */
 const materialsWorkspace = computed(() => route.path.startsWith('/materials'))
@@ -84,6 +90,17 @@ async function loadList(): Promise<void> {
     listLoading.value = false
   }
   await loadOverview()
+  await loadFollowUp()
+}
+
+/** 跟进提醒与复盘：失败不影响申请列表，单独提示。 */
+async function loadFollowUp(): Promise<void> {
+  try {
+    followUp.value = await getFollowUpReview()
+    followUpError.value = null
+  } catch (error) {
+    followUpError.value = error instanceof ApiError ? error.toDisplayText() : '跟进提醒加载失败'
+  }
 }
 
 /** 材料维度单独加载：失败不影响申请列表本身，也不伪装成"没有材料"。 */
@@ -183,6 +200,35 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
     <template v-else>
       <el-alert v-if="createNotice" class="mb8" :type="createNotice.type" :closable="false"
         show-icon :title="createNotice.text" />
+      <el-card shadow="never" class="page-card">
+        <template #header>
+          <div class="card-head">
+            <span>跟进提醒与结果复盘（{{ followUp?.reminderCount ?? 0 }} 条提醒）</span>
+            <el-button size="small" plain @click="loadFollowUp">刷新</el-button>
+          </div>
+        </template>
+        <el-alert v-if="followUpError" type="warning" :closable="false" show-icon
+          :title="followUpError" />
+        <template v-else-if="followUp">
+          <p class="hint">
+            申请 {{ followUp.totalApplications }} · 进行中 {{ followUp.activeCount }} ·
+            已完成 {{ followUp.completedCount }} · 失败 {{ followUp.failedCount }} ·
+            已撤回 {{ followUp.withdrawnCount }}
+          </p>
+          <p v-for="r in followUp.reminders" :key="r.applicationId + r.kind" class="hint">
+            <el-tag size="small" :type="r.kind === 'action_required' ? 'danger' : 'warning'">
+              {{ r.kind === 'action_required' ? '待处理' : '超期未更新' }}
+            </el-tag>
+            {{ r.jobTitle ?? ('职位 #' + r.jobId) }}{{ r.company ? '（' + r.company + '）' : '' }} ·
+            {{ statusLabels[r.status] ?? r.status }} · {{ r.suggestion }}
+            <el-button link type="primary" size="small"
+              @click="router.push(`/applications/${r.applicationId}`)">看详情</el-button>
+          </p>
+          <el-empty v-if="followUp.reminderCount === 0" description="暂无需要跟进的申请"
+            :image-size="60" />
+          <p class="hint">{{ followUp.notice }}</p>
+        </template>
+      </el-card>
       <el-card shadow="never" class="page-card" v-loading="listLoading || creating">
         <template #header>
           <div class="card-head">

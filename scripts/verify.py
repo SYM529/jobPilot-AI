@@ -226,6 +226,11 @@ def main() -> int:
                     executable_command(npm) + ["run", "build"],
                     ROOT / "web",
                 )
+                run_step(
+                    "前端组件级单测",
+                    executable_command(npm) + ["run", "test:unit"],
+                    ROOT / "web",
+                )
             except SystemExit as error:
                 failures.append(str(error))
                 print(str(error), file=sys.stderr)

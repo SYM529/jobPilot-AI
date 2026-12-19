@@ -226,7 +226,7 @@ public class JobService {
                 : sourcePlatform.trim();
 
         String normalizedCompany = JobDeduplication.normalizeCompany(safeCompany);
-        String dedupeKey = JobDeduplication.dedupeKey(safeCompany, safeTitle, location);
+        String dedupeKey = JobDeduplication.dedupeKey(safeCompany, safeTitle, location, safeJd);
         try {
             return new ValidatedJob(
                     safeTitle, safeCompany, normalizedCompany, dedupeKey,

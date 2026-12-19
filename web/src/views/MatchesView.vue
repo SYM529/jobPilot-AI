@@ -207,13 +207,29 @@ function dismissError(): void {
   errorMessage.value = ''
 }
 
+/**
+ * 取服务端给出的用户可读说明；只有泛化文案时回落到中性描述。
+ * 不猜测具体原因（未配置 / 不可达 / 鉴权失败由服务端分别说明）。
+ */
+function serviceMessage(error: ApiError): string {
+  const raw = (error.message ?? '').trim().replace(/。$/, '')
+  if (raw === '' || raw === '请求失败' || raw === '服务暂时不可用，请稍后重试') {
+    return '匹配服务暂不可用（AI 能力未就绪或服务不可达）'
+  }
+  return raw
+}
+
 function describeError(error: unknown): void {
   report.value = null
   if (error instanceof ApiError) {
     if (error.httpStatus === 503) {
       errorKind.value = 'unavailable'
-      errorMessage.value =
-        '匹配服务暂不可用：后端未配置内部 AI 服务密钥，或 AI 服务不可达。这不是"不匹配"，也不是你的输入有问题。'
+      /**
+       * E.4-A-FIX：503 有三种原因（未启用提取能力 / AI 服务不可达 / 内部鉴权失败），
+       * 服务端已经给出各自的说明。这里优先展示服务端消息，
+       * 不能把"没配模型"一律说成"内部密钥错误"——那会把排查方向带偏。
+       */
+      errorMessage.value = `${serviceMessage(error)}。这不是"不匹配"，也不是你的输入有问题。`
       return
     }
     if (error.httpStatus === 409) {
@@ -256,7 +272,7 @@ async function loadHistory(): Promise<void> {
   } catch (error) {
     if (error instanceof ApiError && error.httpStatus === 503) {
       errorKind.value = 'unavailable'
-      errorMessage.value = '匹配服务暂不可用，历史记录无法加载。'
+      errorMessage.value = `${serviceMessage(error)}（匹配历史无法加载）`
     }
   } finally {
     loadingHistory.value = false
@@ -355,10 +371,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="matches-page">
+  <section class="matches-page page">
     <header class="page-head">
       <div>
-        <h1>简历 × 职位匹配</h1>
+        <h1 class="page-title">简历 × 职位匹配</h1>
         <p class="subtle">
           选择你的一份简历版本和一个职位，生成<strong>可解释</strong>的匹配报告：
           每条结论都带判定依据与简历原文证据，证据不足会单独标出。

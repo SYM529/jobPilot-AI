@@ -42,6 +42,12 @@
       <artifactId>spring-boot-starter-actuator</artifactId>
     </dependency>
 
+    <!-- P2-2：Prometheus 指标导出（/actuator/prometheus；版本由 Spring Boot 4.1.3 BOM 管理） -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus</artifactId>
+    </dependency>
+
     <!-- E.1-A：JDBC + HikariCP（版本由 4.1.3 BOM 管理，严禁手写 version） -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -115,6 +121,27 @@
       <groupId>com.nimbusds</groupId>
       <artifactId>nimbus-jose-jwt</artifactId>
       <version>10.10</version>
+    </dependency>
+
+    <!-- 简历导出：DOCX 生成（Apache POI）。版本不在 Spring Boot BOM 中，显式声明。 -->
+    <dependency>
+      <groupId>org.apache.poi</groupId>
+      <artifactId>poi-ooxml</artifactId>
+      <version>6.0.1</version>
+    </dependency>
+
+    <!-- 简历导出：PDF 生成（PDFBox）。版本不在 Spring Boot BOM 中，显式声明。 -->
+    <dependency>
+      <groupId>org.apache.pdfbox</groupId>
+      <artifactId>pdfbox</artifactId>
+      <version>3.0.8</version>
+    </dependency>
+
+    <!-- JD 链接导入：HTML 解析与正文提取（jsoup）。版本不在 Spring Boot BOM 中，显式声明。 -->
+    <dependency>
+      <groupId>org.jsoup</groupId>
+      <artifactId>jsoup</artifactId>
+      <version>1.24.1</version>
     </dependency>
   </dependencies>
 

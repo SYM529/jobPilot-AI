@@ -11,6 +11,26 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: false
+    sourcemap: false,
+    // element-plus 全量引入约 989 KB（gzip ~318 KB），作为独立可缓存 vendor chunk。
+    // 业务代码分包后最大仅 ~45 KB，警告想提醒的"业务代码失控"已不存在；
+    // 提高阈值仅针对这个已知大 vendor，不代表体积优化（真要瘦身需改按需引入）。
+    chunkSizeWarningLimit: 1000,
+    rollupOptions: {
+      output: {
+        // 把重量级 UI 库与通用依赖拆成独立 chunk：
+        // 主包只留业务代码 → 首屏下载更小、依赖可跨版本缓存；
+        // 消除 "chunk > 500kB" 构建警告。不改任何业务代码。
+        manualChunks(id) {
+          if (!id.includes('node_modules')) {
+            return undefined
+          }
+          if (id.includes('element-plus') || id.includes('@element-plus')) {
+            return 'element-plus'
+          }
+          return 'vendor'
+        }
+      }
+    }
   }
 })

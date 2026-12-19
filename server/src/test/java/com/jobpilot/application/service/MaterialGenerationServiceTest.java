@@ -425,6 +425,26 @@ class MaterialGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("C17b 未绑定简历版本：仍为 422 42207，但消息指明缺少简历版本（不把人引去事实库）")
+    void unboundResumeVersionMessageIsSpecific() {
+        ApplicationService.CreatedApplication created = createApplication(null);
+        int versionsBefore = store.findVersions(USER, created.application().id()).size();
+
+        assertThatThrownBy(() -> service.generate(USER, created.application().id(),
+                new MaterialGenerationService.GenerateCommand(
+                        ApplicationVersionKind.RESUME, null)))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> {
+                    BusinessException be = (BusinessException) ex;
+                    assertThat(be.errorCode()).isEqualTo(ApiErrorCode.NO_ADMISSIBLE_FACTS);
+                    assertThat(be.getMessage()).contains("未绑定简历版本");
+                });
+
+        assertThat(store.findVersions(USER, created.application().id()))
+                .hasSize(versionsBefore);
+    }
+
+    @Test
     @DisplayName("C18 Claim 查询内部异常：失败关闭传播原始异常，不伪装为 422")
     void internalExceptionNotMaskedAs422() {
         ApplicationService.CreatedApplication created = createApplication(resumeVersionId);

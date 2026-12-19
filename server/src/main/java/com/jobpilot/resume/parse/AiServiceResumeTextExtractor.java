@@ -5,19 +5,25 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
+import com.jobpilot.match.parse.InternalCallSigner;
 import com.jobpilot.resume.config.AiServiceProperties;
 import com.jobpilot.resume.domain.ResumeFileType;
 
 /**
  * 通过内部 AI 服务（FastAPI）提取简历文本（E.3-A）。
  *
- * <p><b>调用路径</b>：{@code POST {ai.baseUrl}/api/v1/documents/extract}（multipart：
- * {@code file} + {@code fileType}）——AI 服务是<b>内网内部服务</b>，架构明确授权其做文档解析；
- * 不涉及任何外部第三方服务，也无 LLM 调用（第一期只做文本提取）。
+ * <p><b>调用路径</b>：{@code POST {ai.baseUrl}/api/v1/documents/extract?fileType=...}
+ * （原始字节 body，{@code application/octet-stream}）——AI 服务是<b>内网内部服务</b>，
+ * 架构明确授权其做文档解析；不涉及任何外部第三方服务，也无 LLM 调用（第一期只做文本提取）。
+ *
+ * <p><b>内部鉴权</b>：请求带 {@link InternalCallSigner} 生成的 HMAC 头，签名覆盖
+ * 方法/路径/时间戳/nonce/请求体摘要/userId，与事实抽取等内部接口同一套契约。
+ * 没有"无签名调用"的旁路。
  *
  * <p><b>失败封闭</b>：
  * <ul>
- *   <li>AI 不可达/超时/非 200 → {@code failure("ai_unavailable")}；</li>
+ *   <li>AI 不可达/超时/其它非 200 → {@code failure("ai_unavailable")}；</li>
+ *   <li>签名被拒（503）→ {@code extractor_unauthenticated}；</li>
  *   <li>AI 明确返回失败原因（如 {@code empty_text}/{@code damaged_file}/{@code encrypted_pdf}）→
  *       原样上抛该原因（parse_status 记为 failed，原因入服务端日志）；</li>
  *   <li>AI 返回 501（格式解析器未实现，重试不会成功）→ {@code pdf_parser_unavailable}；
@@ -30,26 +36,35 @@ public class AiServiceResumeTextExtractor implements ResumeTextExtractor {
 
     private static final Logger log = LoggerFactory.getLogger(AiServiceResumeTextExtractor.class);
 
-    private final RestClient restClient;
+    /** 签名路径（不含查询串，必须与 AI 侧 {@code request.url.path} 完全一致）。 */
+    private static final String PATH = "/api/v1/documents/extract";
 
-    public AiServiceResumeTextExtractor(AiServiceProperties properties, RestClient restClient) {
-        this.restClient = restClient;
-        this.baseUrl = trimTrailingSlash(properties.getBaseUrl());
-    }
+    private final RestClient restClient;
 
     private final String baseUrl;
 
+    private final InternalCallSigner signer;
+
+    public AiServiceResumeTextExtractor(
+            AiServiceProperties properties, RestClient restClient, InternalCallSigner signer) {
+        this.restClient = restClient;
+        this.baseUrl = trimTrailingSlash(properties.getBaseUrl());
+        this.signer = signer;
+    }
+
     @Override
-    public ExtractionResult extract(byte[] content, ResumeFileType type) {
+    public ExtractionResult extract(long userId, byte[] content, ResumeFileType type) {
         if (content == null || content.length == 0) {
             return ExtractionResult.failure("empty_file");
         }
+        var headers = signer.sign("POST", PATH, content, userId);
         try {
             ExtractResponse response = restClient.post()
                     // 内部协议：原始字节 body + fileType 查询参数（AI 侧未安装 python-multipart，
                     // 且本阶段禁止新增依赖——见 AI 服务 documents 路由的模块注释）
-                    .uri(baseUrl + "/api/v1/documents/extract?fileType=" + type.extension())
+                    .uri(baseUrl + PATH + "?fileType=" + type.extension())
                     .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .headers(httpHeaders -> headers.forEach(httpHeaders::set))
                     .body(content)
                     .retrieve()
                     .body(ExtractResponse.class);
@@ -66,7 +81,8 @@ public class AiServiceResumeTextExtractor implements ResumeTextExtractor {
             return ExtractionResult.success(response.text());
         } catch (org.springframework.web.client.RestClientResponseException ex) {
             int status = ex.getStatusCode().value();
-            String reason = status == 501 ? "pdf_parser_unavailable"
+            String reason = status == 503 ? "extractor_unauthenticated"
+                    : status == 501 ? "pdf_parser_unavailable"
                     : status == 422 ? "invalid_document"
                     : "ai_http_" + status;
             log.warn("resume extraction failed status={} reason={}", status, reason);

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
 import { ApiError } from '../api/errors'
@@ -11,10 +11,15 @@ import {
   createJob,
   extractJdFile,
   getJob,
+  importJdFromUrl,
+  importRemoteOkJob,
   listJobs,
+  searchRemoteOkJobs,
   updateJob,
   updateJobStatus,
   type JobDetail,
+  type JobSourceCandidate,
+  type JobSourceSearchResult,
   type JobSummary,
   type JobWritePayload
 } from '../api/jobs'
@@ -31,6 +36,7 @@ import {
 
 const auth = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 
 type PageState = 'loading' | 'ready' | 'unauthenticated' | 'unavailable' | 'error'
 const pageState = ref<PageState>('loading')
@@ -67,6 +73,15 @@ const createNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string }
 /** JD 文件提取状态（只提取文本，不创建职位）。 */
 const jdExtracting = ref(false)
 const jdFileNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
+/** JD 链接导入状态（只提取文本，不创建职位）。 */
+const jdUrl = ref('')
+const jdUrlImporting = ref(false)
+/** P1-6：公开职位源（RemoteOK）搜索/导入状态。列表为关键词粗排，不是正式匹配分。 */
+const sourceKeywords = ref('')
+const sourceSearching = ref(false)
+const sourceImportingId = ref<string | null>(null)
+const sourceResult = ref<JobSourceSearchResult | null>(null)
+const sourceNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
 
 /**
  * E.15 / E15-1：从职位列表进入材料工作区。
@@ -109,6 +124,9 @@ const STATUSES = [
 ]
 
 onMounted(async () => {
+  // 插件导入：目标标签可能已停在 /jobs，仅 hash 变化不会重新加载页面，
+  // 因此额外监听 hashchange 来触发导入。
+  window.addEventListener('hashchange', consumeImportParam)
   if (getAccessToken() === null) {
     const restored = await refreshSession()
     if (!restored) {
@@ -120,10 +138,15 @@ onMounted(async () => {
     await auth.loadCurrentUser()
     pageState.value = 'ready'
     await loadList()
+    consumeImportParam()
   } catch (error) {
     pageState.value = error instanceof ApiError && error.httpStatus === 503 ? 'unavailable' : 'error'
     pageError.value = error instanceof ApiError ? error.toDisplayText() : '身份加载失败'
   }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', consumeImportParam)
 })
 
 async function loadList(): Promise<void> {
@@ -172,6 +195,43 @@ function clearKeyword(): void {
   void loadList()
 }
 
+/** 接收浏览器插件 `#import=<json>` 的职位数据并预填表单（用户核对后保存）。 */
+function consumeImportParam(): void {
+  const hash = route.hash
+  if (!hash.startsWith('#import=')) {
+    return
+  }
+  let raw = hash.slice('#import='.length)
+  try {
+    raw = decodeURIComponent(raw)
+  } catch {
+    // 保留原始字符串，交给下方 JSON.parse 报错
+  }
+  if (raw.length === 0) {
+    return
+  }
+  const clip = (value: unknown, max: number): string => {
+    const s = typeof value === 'string' ? value : ''
+    return s.length > max ? s.slice(0, max) : s
+  }
+  try {
+    const data = JSON.parse(raw) as Record<string, unknown>
+    createForm.title = clip(data.title, 255)
+    createForm.company = clip(data.company, 255)
+    createForm.location = clip(data.location, 255)
+    createForm.salaryText = clip(data.salaryText, 255)
+    createForm.jdText = clip(data.jdText, 200000)
+    createForm.sourcePlatform = clip(data.sourcePlatform, 32) || 'manual'
+    createForm.sourceUrl = clip(data.sourceUrl, 1024)
+    createNotice.value = { type: 'success', text: '已从招聘网站导入，请核对后保存' }
+  } catch {
+    createNotice.value = { type: 'warning', text: '导入数据无效，请手动填写' }
+  }
+  showCreate.value = true
+  // 清除 query，避免刷新后重复导入
+  void router.replace({ path: '/jobs' })
+}
+
 function openCreate(): void {
   showCreate.value = true
   createNotice.value = null
@@ -185,6 +245,7 @@ function resetCreateForm(): void {
   createForm.jdText = ''
   createForm.sourcePlatform = ''
   createForm.sourceUrl = ''
+  jdUrl.value = ''
   jdFileNotice.value = null
 }
 
@@ -220,6 +281,82 @@ async function onJdFileChange(event: Event): Promise<void> {
     }
   } finally {
     jdExtracting.value = false
+  }
+}
+
+/** 从网页链接导入 JD 文本；只填入编辑框，由用户核对后再保存。 */
+async function onJdUrlImport(): Promise<void> {
+  const url = jdUrl.value.trim()
+  if (!url || jdUrlImporting.value) return
+  jdUrlImporting.value = true
+  jdFileNotice.value = null
+  try {
+    const result = await importJdFromUrl(url)
+    if (result.text.length > 200000 || result.truncated) {
+      createForm.jdText = result.text.slice(0, 200000)
+      jdFileNotice.value = {
+        type: 'warning',
+        text: '页面文本超过 200000 字符，已截断；请精简后再保存'
+      }
+    } else {
+      createForm.jdText = result.text
+      jdFileNotice.value = {
+        type: 'success',
+        text: `已从链接提取 ${result.text.length} 个字符，请核对后保存`
+      }
+    }
+    if (!createForm.sourceUrl.trim()) {
+      createForm.sourceUrl = result.sourceUrl
+    }
+  } catch (error) {
+    jdFileNotice.value = {
+      type: 'error',
+      text: error instanceof ApiError ? error.toDisplayText() : 'JD 链接导入失败'
+    }
+  } finally {
+    jdUrlImporting.value = false
+  }
+}
+
+/** P1-6：搜索 RemoteOK 公开职位（只读；服务端失败会明确报错，不在前端伪造列表）。 */
+async function searchJobSource(): Promise<void> {
+  const keywords = sourceKeywords.value.trim()
+  if (!keywords || sourceSearching.value) return
+  sourceSearching.value = true
+  sourceNotice.value = null
+  try {
+    sourceResult.value = await searchRemoteOkJobs(keywords, 20)
+  } catch (error) {
+    sourceResult.value = null
+    sourceNotice.value = {
+      type: 'error',
+      text: error instanceof ApiError ? error.toDisplayText() : '职位源搜索失败，请稍后重试'
+    }
+  } finally {
+    sourceSearching.value = false
+  }
+}
+
+/** P1-6：把粗排候选导入为当前用户的职位（复用既有创建校验/去重；不自动投递）。 */
+async function importSourceCandidate(candidate: JobSourceCandidate): Promise<void> {
+  if (sourceImportingId.value !== null) return
+  sourceImportingId.value = candidate.candidateId
+  sourceNotice.value = null
+  try {
+    const created = await importRemoteOkJob(candidate.candidateId)
+    sourceNotice.value = {
+      type: 'success',
+      text: `已导入为职位 #${created.id}「${created.title}」（${created.company}）；`
+        + '可在下方列表查看，并到「职位匹配」发起正式匹配（不会自动创建匹配或投递）。'
+    }
+    await loadList()
+  } catch (error) {
+    sourceNotice.value = {
+      type: 'error',
+      text: error instanceof ApiError ? error.toDisplayText() : '导入失败，请稍后重试'
+    }
+  } finally {
+    sourceImportingId.value = null
   }
 }
 
@@ -356,7 +493,7 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
     <el-alert v-else-if="pageState === 'unauthenticated'" type="info" :closable="false" show-icon
       title="尚未登录" description="职位数据属于用户私有数据，需要登录后访问。">
       <el-button type="primary" size="small" class="mt8"
-        @click="router.push({ name: 'login', query: { redirect: '/jobs' } })">去登录</el-button>
+        @click="router.push({ name: 'login', query: { redirect: route.fullPath } })">去登录</el-button>
     </el-alert>
 
     <el-alert v-else-if="pageState === 'unavailable'" type="warning" :closable="false" show-icon
@@ -366,6 +503,80 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
       title="加载失败" :description="pageError ?? undefined" />
 
     <template v-else>
+      <!-- P1-6：公开职位源（RemoteOK）——只读搜索 + 关键词粗排 + 导入为职位；不自动投递 -->
+      <el-card shadow="never" class="page-card source-card">
+        <template #header>
+          <div class="card-head">
+            <span>从公开职位源找职位（RemoteOK）</span>
+            <div class="head-actions">
+              <el-input v-model="sourceKeywords" size="small" clearable maxlength="120"
+                class="keyword-input" placeholder="关键词，如 java、backend、python（最多 3 个）"
+                @keyup.enter="searchJobSource" />
+              <el-button size="small" type="primary" :loading="sourceSearching"
+                :disabled="!sourceKeywords.trim() || sourceSearching" @click="searchJobSource">
+                搜索职位
+              </el-button>
+            </div>
+          </div>
+        </template>
+        <p class="hint source-hint">
+          数据来自 RemoteOK 公开职位接口（只读）；列表按关键词命中粗排（标题/标签/描述），
+          <strong>不是正式匹配分</strong>。点「导入为职位」后写入你的职位库，再到「职位匹配」发起正式匹配；
+          不会自动投递。
+        </p>
+        <el-alert v-if="sourceNotice" class="mb8" :type="sourceNotice.type" :closable="false"
+          show-icon :title="sourceNotice.text" />
+        <template v-if="sourceResult">
+          <p class="hint">
+            关键词：{{ sourceResult.keywords.join('、') }} · 拉取 {{ sourceResult.fetchedCount }} 条 ·
+            命中 {{ sourceResult.returnedCount }} 条
+            <template v-if="sourceResult.candidates.length < sourceResult.returnedCount">
+              （展示前 {{ sourceResult.candidates.length }} 条）
+            </template>
+          </p>
+          <el-table v-if="sourceResult.candidates.length > 0" :data="sourceResult.candidates"
+            size="small" border>
+            <el-table-column label="职位 · 公司" min-width="220">
+              <template #default="{ row }">
+                <div class="source-title">{{ row.title }}</div>
+                <div class="hint-inline source-sub">
+                  {{ row.company }}<template v-if="row.location"> · {{ row.location }}</template>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="薪资 / 标签" min-width="180">
+              <template #default="{ row }">
+                <div v-if="row.salaryText" class="hint">{{ row.salaryText }}</div>
+                <div class="source-tags">
+                  <el-tag v-for="tag in row.tags.slice(0, 6)" :key="tag" size="small" effect="plain">
+                    {{ tag }}
+                  </el-tag>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="粗排（非正式匹配分）" width="170">
+              <template #default="{ row }">
+                <div class="hint">命中：{{ row.matchedKeywords.join('、') }}</div>
+                <div class="hint">粗排分 {{ row.roughScore }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="130">
+              <template #default="{ row }">
+                <el-button size="small" type="primary" plain
+                  :loading="sourceImportingId === row.candidateId"
+                  :disabled="sourceImportingId !== null"
+                  @click="importSourceCandidate(row)">
+                  导入为职位
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty v-else
+            description="没有命中关键词的职位，换个英文关键词试试（如 java / python / backend / remote）" />
+          <p class="hint">{{ sourceResult.notice }}</p>
+        </template>
+      </el-card>
+
       <el-card shadow="never" class="page-card">
         <template #header>
           <div class="card-head">
@@ -455,6 +666,19 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
                 @change="onJdFileChange" />
               <span class="hint">
                 {{ jdExtracting ? '正在提取文本…' : '支持 PDF/DOCX/TXT，≤10 MB；只提取文本，保存前可修改' }}
+              </span>
+            </div>
+          </el-form-item>
+          <el-form-item label="或从网页链接导入 JD（可选）">
+            <div class="jd-upload-row">
+              <el-input v-model="jdUrl" maxlength="2048" style="max-width: 420px"
+                placeholder="https://…（公开职位页）" :disabled="jdUrlImporting" />
+              <el-button :loading="jdUrlImporting"
+                :disabled="jdUrlImporting || !jdUrl.trim()" @click="onJdUrlImport">
+                抓取
+              </el-button>
+              <span class="hint">
+                {{ jdUrlImporting ? '正在抓取网页…' : '抓取公开网页正文（拒绝内网地址）；只提取文本，保存前可修改' }}
               </span>
             </div>
           </el-form-item>
@@ -691,5 +915,26 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
   margin-left: 8px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+/* P1-6：公开职位源卡片 */
+.source-hint {
+  margin: 0 0 8px;
+}
+
+.source-title {
+  font-weight: 600;
+}
+
+.source-sub {
+  display: block;
+  margin-left: 0;
+}
+
+.source-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
 }
 </style>

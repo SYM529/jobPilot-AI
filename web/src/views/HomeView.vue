@@ -12,6 +12,7 @@ import { listJobs, type JobSummary } from '../api/jobs'
 import { listMatches, type MatchSummary } from '../api/matches'
 import { getDashboardSummary, highMatchRuleLabels, type DashboardSummary } from '../api/dashboard'
 import { useAuthStore } from '../stores/auth'
+import AppIcon from '../components/AppIcon.vue'
 
 /**
  * 工作台（E.5-A）：核心业务闭环的入口。
@@ -78,16 +79,20 @@ const matchedCoverageText = computed(() => {
 
 const isLoggedIn = computed(() => authStore.authenticated)
 
+const displayName = computed(() => authStore.user?.displayName ?? '')
+
 const workflowCards = computed(() => [
   {
     path: '/resumes',
     label: '我的简历',
+    icon: 'resume',
     count: counts.value.resumes,
     desc: '上传 PDF/DOCX，查看解析文本与版本历史'
   },
   {
     path: '/claims',
     label: '我的事实库',
+    icon: 'claims',
     count: counts.value.claims,
     badge:
       counts.value.pendingClaims !== null && counts.value.pendingClaims > 0
@@ -98,24 +103,28 @@ const workflowCards = computed(() => [
   {
     path: '/jobs',
     label: '我的职位',
+    icon: 'jobs',
     count: counts.value.jobs,
     desc: '粘贴完整职位描述，保存职位信息与来源'
   },
   {
     path: '/matches',
     label: '我的匹配结果',
+    icon: 'matches',
     count: counts.value.matches,
     desc: '选择简历版本与职位，得到有证据、有解释的匹配报告'
   },
   {
     path: '/materials',
     label: '求职材料',
+    icon: 'materials',
     count: null,
     desc: '查看材料版本、事实引用与审批状态；数量请在材料工作区查看，不自动投递'
   },
   {
     path: '/applications',
     label: '申请跟踪',
+    icon: 'applications',
     count: null,
     desc: '用户自述投递与进展、申请活动时间线；数量请在申请列表查看'
   }
@@ -259,11 +268,45 @@ onMounted(async () => {
 
 <template>
   <section class="page">
-    <header class="page-head">
-      <h1 class="page-title">JobPilot AI 工作台</h1>
-      <p class="page-sub">
-        简历 → 确认事实 → 职位 → 匹配 → 审查报告。所有数字来自服务端真实统计。
-      </p>
+    <header class="hero">
+      <div class="hero-copy">
+        <span class="hero-eyebrow">工作台</span>
+        <h1 class="hero-title">
+          欢迎回来<span v-if="displayName">，{{ displayName }}</span>
+        </h1>
+        <p class="hero-sub">
+          简历 → 确认事实 → 职位 → 匹配 → 审查报告。所有数字来自服务端真实统计。
+        </p>
+        <div class="hero-actions">
+          <el-button type="primary" @click="router.push('/resumes')">
+            <AppIcon name="upload" :size="16" class="btn-icon" />
+            上传简历
+          </el-button>
+          <el-button @click="router.push('/jobs')">
+            <AppIcon name="plus" :size="16" class="btn-icon" />
+            添加职位
+          </el-button>
+          <el-button text type="primary" @click="router.push('/matches')">
+            发起匹配
+            <AppIcon name="arrow" :size="14" class="btn-icon-right" />
+          </el-button>
+        </div>
+      </div>
+
+      <div class="hero-orbit" aria-hidden="true">
+        <div class="orbit-card orbit-card-a">
+          <AppIcon name="resume" :size="20" />
+          <span>简历</span>
+        </div>
+        <div class="orbit-card orbit-card-b">
+          <AppIcon name="matches" :size="20" />
+          <span>匹配</span>
+        </div>
+        <div class="orbit-card orbit-card-c">
+          <AppIcon name="reviews" :size="20" />
+          <span>复核</span>
+        </div>
+      </div>
     </header>
 
     <el-card v-if="sessionChecking" shadow="never" class="page-card">
@@ -301,15 +344,21 @@ onMounted(async () => {
           @click="router.push(card.path)"
         >
           <div class="flow-card-body">
+            <div class="flow-icon">
+              <AppIcon :name="card.icon" :size="22" />
+            </div>
+            <div class="flow-meta">
+              <div class="flow-top">
+                <span class="flow-label">{{ card.label }}</span>
+                <el-tag v-if="card.badge" size="small" type="warning">{{ card.badge }}</el-tag>
+              </div>
+              <p class="flow-desc">{{ card.desc }}</p>
+            </div>
             <div class="flow-count">
               <span v-if="card.count === null" class="flow-na">—</span>
               <span v-else class="flow-number">{{ card.count }}</span>
             </div>
-            <div class="flow-meta">
-              <span class="flow-label">{{ card.label }}</span>
-              <el-tag v-if="card.badge" size="small" type="warning">{{ card.badge }}</el-tag>
-              <p class="flow-desc">{{ card.desc }}</p>
-            </div>
+            <span class="flow-arrow"><AppIcon name="arrow" :size="16" /></span>
           </div>
         </el-card>
       </div>
@@ -455,12 +504,12 @@ onMounted(async () => {
             <span>后端连通性</span>
           </div>
         </template>
-        <el-descriptions v-if="health" :column="1" border size="small">
+        <el-descriptions v-if="health" :column="1" border size="small" class="health-desc">
           <el-descriptions-item label="状态">{{ health.status }}</el-descriptions-item>
           <el-descriptions-item label="服务名">{{ health.service }}</el-descriptions-item>
           <el-descriptions-item label="服务端时间（UTC）">{{ health.time }}</el-descriptions-item>
         </el-descriptions>
-        <el-descriptions v-if="readiness" :column="1" border size="small" class="mt8">
+        <el-descriptions v-if="readiness" :column="1" border size="small" class="mt8 health-desc">
           <el-descriptions-item label="就绪状态">{{ readiness.status }}</el-descriptions-item>
           <el-descriptions-item label="检查时间（UTC）">{{ readiness.checkedAt }}</el-descriptions-item>
           <el-descriptions-item v-for="check in readiness.checks" :key="check.name"
@@ -642,6 +691,17 @@ onMounted(async () => {
   margin-top: 8px;
 }
 
+/**
+ * 健康检查的两张 descriptions 上下叠放：标签列宽度按各自内容自适应，
+ * 于是第二张的「就绪状态 / database / ai」会把标签列压窄，两组值列对不齐。
+ * 这里给两者同一个固定标签宽度（border 模式下标签是 th，需同时给 width 与 min-width，
+ * 否则 table-layout:auto 仍可能按内容回收）。
+ */
+.health-desc :deep(.el-descriptions__label) {
+  width: 180px;
+  min-width: 180px;
+}
+
 .mt12 {
   margin-top: 12px;
 }
@@ -698,5 +758,303 @@ onMounted(async () => {
   font-size: 11px;
   color: var(--el-text-color-secondary);
   white-space: nowrap;
+}
+
+/* ============================================================
+ * 现代 SaaS 视觉：欢迎区 / 指标卡 / 工作流卡
+ * ============================================================ */
+
+.hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 30px 34px;
+  border-radius: 20px;
+  border: 1px solid #e4e0d6;
+  background: linear-gradient(120deg, #f0f7f4 0%, #faf9f4 48%, #fffdf9 100%);
+  box-shadow: var(--jp-shadow-card);
+}
+
+.hero::after {
+  content: "";
+  position: absolute;
+  right: -90px;
+  top: -140px;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(15, 118, 110, 0.18), transparent 66%);
+  pointer-events: none;
+}
+
+.hero-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 640px;
+}
+
+.hero-eyebrow {
+  display: inline-block;
+  margin-bottom: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 118, 110, 0.1);
+  color: var(--jp-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.hero-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #1e2a27;
+}
+
+.hero-sub {
+  margin: 10px 0 0;
+  max-width: 560px;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--jp-text-muted);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.hero-orbit {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 260px;
+  min-height: 150px;
+}
+
+.orbit-card {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #e4e0d6;
+  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.12);
+  color: var(--jp-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  backdrop-filter: blur(6px);
+}
+
+.orbit-card span {
+  color: var(--jp-text);
+}
+
+.orbit-card-a {
+  top: 8px;
+  left: 0;
+  transform: rotate(-4deg);
+}
+
+.orbit-card-b {
+  top: 58px;
+  right: 6px;
+  transform: rotate(3deg);
+}
+
+.orbit-card-c {
+  bottom: 4px;
+  left: 46px;
+  transform: rotate(-2deg);
+}
+
+.flow-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--jp-primary);
+  background: var(--jp-primary-soft);
+}
+
+.flow-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+/**
+ * 标题与徽标同一行时，卡片变窄（三列布局）会出现徽标把标题压成竖排的情况。
+ * 允许换行：徽标整体落到第二行，标题始终保持横排。
+ */
+.flow-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.flow-label {
+  white-space: nowrap;
+}
+
+.flow-count {
+  min-width: 52px;
+  text-align: right;
+}
+
+.flow-arrow {
+  display: inline-flex;
+  color: #c9c4b8;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.flow-card:hover .flow-arrow {
+  transform: translateX(3px);
+  color: var(--jp-primary);
+}
+
+.stat {
+  position: relative;
+  overflow: hidden;
+  padding: 16px 16px 14px;
+  border: 1px solid var(--jp-border);
+  border-radius: 14px;
+  background: #fffdf9;
+  transition: transform 0.18s ease, box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.stat::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #14b8a6, #99f6e4);
+}
+
+.stat-clickable:hover,
+.stat-clickable:focus-visible {
+  transform: translateY(-2px);
+  border-color: var(--el-color-primary-light-7);
+  box-shadow: var(--jp-shadow-card);
+  background: #fffdf9;
+  outline: none;
+}
+
+.stat-number {
+  font-size: 27px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #1e2a27;
+}
+
+.stat-label {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--jp-text);
+}
+
+.stat-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--jp-text-muted);
+}
+
+.flow-steps {
+  counter-reset: step;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.flow-steps li {
+  position: relative;
+  padding-left: 38px;
+}
+
+.flow-steps li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--jp-primary-soft);
+  color: var(--jp-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.recent-list li {
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.recent-list li:hover {
+  background: #f2f8f6;
+  border-color: #ddebe7;
+}
+
+.hint {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fbf9f4;
+  border: 1px solid var(--jp-border);
+}
+
+@media (max-width: 1000px) {
+  .hero-orbit {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .hero {
+    padding: 22px 20px;
+  }
+
+  .hero-title {
+    font-size: 23px;
+  }
+
+  .hero-actions {
+    margin-top: 16px;
+  }
+
+  .flow-card-body {
+    align-items: flex-start;
+  }
+
+  .flow-arrow {
+    display: none;
+  }
 }
 </style>

@@ -11,7 +11,7 @@ import com.jobpilot.resume.domain.ResumeFileType;
 public class DisabledResumeTextExtractor implements ResumeTextExtractor {
 
     @Override
-    public ExtractionResult extract(byte[] content, ResumeFileType type) {
+    public ExtractionResult extract(long userId, byte[] content, ResumeFileType type) {
         return ExtractionResult.failure("extractor_disabled");
     }
 }

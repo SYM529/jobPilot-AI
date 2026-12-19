@@ -234,7 +234,7 @@ class ResumeEndpointTest {
             ExtractionResult result = ExtractionResult.success("默认文本");
 
             @Override
-            public ExtractionResult extract(byte[] content, ResumeFileType type) {
+            public ExtractionResult extract(long userId, byte[] content, ResumeFileType type) {
                 return result;
             }
         }

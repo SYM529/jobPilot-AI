@@ -105,14 +105,16 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="review-detail">
+  <section class="review-detail page">
     <el-alert v-if="error" type="error" :closable="false" show-icon :title="error" />
 
     <template v-if="detail">
-      <h2>复核任务 #{{ detail.task.taskId }}</h2>
-      <p class="subtle">
-        打开本页面只是<b>查看</b>；只有点击提交并收到成功响应，复核结论才会落库。
-      </p>
+      <header class="page-head">
+        <h1 class="page-title">复核任务 #{{ detail.task.taskId }}</h1>
+        <p class="page-sub">
+          打开本页面只是<b>查看</b>；只有点击提交并收到成功响应，复核结论才会落库。
+        </p>
+      </header>
 
       <el-descriptions :column="2" border>
         <el-descriptions-item label="状态">{{ statusText(detail.task.status) }}</el-descriptions-item>

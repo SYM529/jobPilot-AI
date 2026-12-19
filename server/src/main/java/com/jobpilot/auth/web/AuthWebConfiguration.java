@@ -44,6 +44,7 @@ public class AuthWebConfiguration implements WebMvcConfigurer {
         registry.addInterceptor(new AuthenticationRequiredInterceptor(currentUserProvider.getIfAvailable()))
                 .addPathPatterns("/api/v1/users/me", "/api/v1/users/me/profile",
                         "/api/v1/auth/sessions", "/api/v1/resumes/**", "/api/v1/jobs/**",
+                        "/api/v1/job-source/**",
                         "/api/v1/matches/**", "/api/v1/claims/**");
     }
 

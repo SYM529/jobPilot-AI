@@ -71,13 +71,24 @@ public class ResumeConfiguration {
         return RestClient.builder().requestFactory(factory).build();
     }
 
-    /** 真实解析（默认）：调内部 AI 服务（架构规定的解析归属）。 */
+    /**
+     * 真实解析（默认）：调内部 AI 服务（架构规定的解析归属）。
+     *
+     * <p><b>fail-closed</b>：内部 HMAC 密钥或 AI 地址缺失时返回
+     * {@link DisabledResumeTextExtractor}——上传仍可用，解析如实记为
+     * {@code extractor_disabled}，绝不会发出无签名的内部调用。
+     */
     @Bean
     @ConditionalOnProperty(prefix = "app.ai", name = "enabled",
             havingValue = "true", matchIfMissing = true)
     public ResumeTextExtractor aiServiceTextExtractor(
             AiServiceProperties properties, RestClient aiServiceRestClient) {
-        return new AiServiceResumeTextExtractor(properties, aiServiceRestClient);
+        if (properties.getInternalSecret().isBlank() || properties.getBaseUrl().isBlank()) {
+            return new DisabledResumeTextExtractor();
+        }
+        InternalCallSigner signer =
+                new InternalCallSigner(properties.getInternalSecret(), Clock.systemUTC());
+        return new AiServiceResumeTextExtractor(properties, aiServiceRestClient, signer);
     }
 
     /** 解析关闭：如实失败，不伪装成功。 */

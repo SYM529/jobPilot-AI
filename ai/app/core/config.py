@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     #: 对外 API 版本前缀；集中在此，避免各路由硬编码。
     api_prefix: str = "/api/v1"
 
-    #: 内部 HMAC 鉴权开关。本阶段固定为关闭，且关闭时不得放行任何内部调用。
+    #: 内部 HMAC 鉴权开关。默认关闭（安全默认）；由部署环境显式开启。
+    #: 无论开关如何，关闭时都不得放行任何内部调用（fail-closed）。
     internal_hmac_enabled: bool = False
 
     #: 内部 HMAC 密钥。**无默认值**；未配置即为 None，绝不回落到硬编码值。
@@ -40,7 +41,7 @@ class Settings(BaseSettings):
     #: 内部调用允许的时间偏差（秒）。超窗一律拒绝（E.4-A）。
     internal_hmac_max_skew_seconds: int = Field(default=300, ge=30, le=1800)
 
-    #: 调用外部服务时的默认超时（秒）。本阶段不发起任何出站请求。
+    #: 内部 HTTP 调用的默认超时（秒）；外部语义审查使用独立的 semantic_timeout_seconds。
     http_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
 
     #: T6 语义审查 provider：none（默认，NOT_CONFIGURED）| openai_compatible。
@@ -60,6 +61,9 @@ class Settings(BaseSettings):
 
     #: 输出 token 上限（审查结论是短 JSON，不需要很大）。
     semantic_max_output_tokens: int = Field(default=1200, ge=64, le=4096)
+
+    #: BYOK（E.24-A）：是否允许 http 基地址（仅本地开发；生产必须 false）。
+    credential_allow_http: bool = False
 
 
 settings = Settings()

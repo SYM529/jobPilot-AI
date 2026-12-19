@@ -7,7 +7,7 @@
 #      默认栈连 `config` / `up` 都会失败——等于改变了默认开发流程。
 #   2) 独立 compose 项目（name: jobpilot-test）使 `-p` 隔离生效：
 #      `docker compose down`（默认项目）永远碰不到本项目的容器/卷/网络。
-#   3) 默认 docker-compose.yml 因此保持**字节级不变**（SHA-256 可证）。
+#   3) 默认 docker-compose.yml 因此保持独立，测试凭据不会影响默认开发流程。
 #
 # 与开发库的隔离边界（四项独立）：
 #   ① 实例：独立容器 jobpilot-mysql-test（不是 jobpilot-mysql）
@@ -49,7 +49,8 @@ services:
       MYSQL_PASSWORD: ${TEST_MYSQL_PASSWORD:?TEST_MYSQL_PASSWORD is required for test-db}
       TZ: UTC
     ports:
-      - "${TEST_MYSQL_PORT:-3308}:3306"
+      # 仅本机可直连（测试库不得暴露到局域网/公网）
+      - "127.0.0.1:${TEST_MYSQL_PORT:-3308}:3306"
     volumes:
       - test_mysql_data:/var/lib/mysql
     healthcheck:

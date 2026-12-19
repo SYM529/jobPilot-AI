@@ -28,7 +28,7 @@ from app.schemas.verification import (
     SemanticReviewRequest,
     SemanticReviewResponse,
 )
-from app.services import semantic_reviewer
+from app.services import provider_factory, semantic_reviewer
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +39,12 @@ CODE_MODEL_NOT_CONFIGURED = 9003
 
 #: 业务码：审查方输出违反契约。
 CODE_MODEL_INVALID_REVIEW = 9005
+
+#: 业务码：BYOK 用户密钥被服务商拒绝（E.24-A §5.6）。
+CODE_CREDENTIAL_AUTH_FAILED = 9006
+
+#: 业务码：BYOK 凭据结构非法或基地址不被允许。
+CODE_CREDENTIAL_REJECTED = 9007
 
 
 @router.post(
@@ -85,16 +91,30 @@ async def semantic_review(request: Request) -> SemanticReviewResponse:
     )
 
     # ④ 语义审查（未配置 → 503 NOT_CONFIGURED；输出违约 → 502）
+    #   BYOK：携带 credential 时优先使用用户自己的模型；密钥被拒 → 9006，地址非法 → 9007。
     try:
         result = semantic_reviewer.review(
             payload.kind,
             payload.content,
             [(fact.claim_id, fact.claim_text) for fact in payload.facts],
+            credential=payload.credential,
         )
     except semantic_reviewer.ModelNotConfigured as error:
         raise HttpError(
             status_code=503,
             code=CODE_MODEL_NOT_CONFIGURED,
+            message=str(error),
+        ) from None
+    except provider_factory.CredentialRejected as error:
+        raise HttpError(
+            status_code=422,
+            code=CODE_CREDENTIAL_REJECTED,
+            message=str(error),
+        ) from None
+    except provider_factory.ProviderAuthFailed as error:
+        raise HttpError(
+            status_code=422,
+            code=CODE_CREDENTIAL_AUTH_FAILED,
             message=str(error),
         ) from None
     except semantic_reviewer.InvalidReview as error:

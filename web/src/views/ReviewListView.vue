@@ -82,12 +82,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <section class="reviews">
-    <h2>人工复核</h2>
-    <p class="subtle">
-      这里汇总所有需要人工查看的材料复核任务。任务由事实影响面发起；
-      "已复核"只表示看过，不代表材料已更新。
-    </p>
+  <section class="reviews page">
+    <header class="page-head">
+      <h1 class="page-title">人工复核</h1>
+      <p class="page-sub">
+        这里汇总所有需要人工查看的材料复核任务。任务由事实影响面发起；
+        “已复核”只表示看过，不代表材料已更新。
+      </p>
+    </header>
 
     <div class="toolbar">
       <el-radio-group :model-value="statusFilter ?? 'all'" @update:model-value="switchStatus">

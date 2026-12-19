@@ -363,6 +363,18 @@ public enum ApiErrorCode {
      */
     EXTRACTION_RETRY_EXHAUSTED(42205, "抽取失败重试次数已达上限", HttpStatus.UNPROCESSABLE_ENTITY),
 
+    /**
+     * 登录失败次数过多（应用层滑动窗口限流）。429xx / 01
+     *
+     * <p>按「规范化邮箱 + 客户端 IP」计数，窗口内失败达到上限后拒绝新的登录尝试，
+     * 防止在线暴力破解。429 表示"当前不允许，稍后可重试"（区别于 401 的凭据错误）。
+     *
+     * <p><b>边界</b>：计数在单实例内存中，多实例部署时各实例独立计数；
+     * 需要跨实例一致限流时应在网关层（Nginx/API Gateway）追加 `limit_req`。
+     */
+    TOO_MANY_LOGIN_ATTEMPTS(42901, "登录尝试过于频繁，请稍后再试",
+            HttpStatus.TOO_MANY_REQUESTS),
+
     /** 未预期异常：对外只给通用消息，细节仅进服务端日志。500xx / 01 */
     INTERNAL_ERROR(50001, "服务内部错误", HttpStatus.INTERNAL_SERVER_ERROR),
 
@@ -388,7 +400,37 @@ public enum ApiErrorCode {
      */
     GENERATION_MODEL_NOT_CONFIGURED(50302,
             "生成模型未配置（NOT_CONFIGURED）：请改用本地模板生成或完成模型接入后重试",
-            HttpStatus.SERVICE_UNAVAILABLE);
+            HttpStatus.SERVICE_UNAVAILABLE),
+
+    /** 未配置个人模型密钥（BYOK，E.24-A）。422xx / 12
+     *
+     * <p>用 422 而非 503：请求合法、服务也正常，只是缺少用户侧前置条件
+     * （与 {@link #NO_ADMISSIBLE_FACTS} 同一家族）。前端据此引导"去配置"，
+     * 而不是提示"服务不可用"。
+     */
+    AI_CREDENTIAL_NOT_CONFIGURED(42212,
+            "尚未配置个人模型密钥，请先在设置中添加你的模型 API Key",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 个人模型密钥无效（provider 返回 401/403）。422xx / 13 */
+    AI_CREDENTIAL_INVALID(42213,
+            "模型密钥无效或没有访问权限，请检查后在设置中更新",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 模型服务地址不被允许（非 https / 非公网 / 非白名单）。422xx / 14 */
+    AI_CREDENTIAL_BASE_URL_REJECTED(42214,
+            "模型服务地址不被允许：仅支持公网 HTTPS 地址",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 模型连接测试失败。422xx / 15 */
+    AI_CREDENTIAL_TEST_FAILED(42215,
+            "模型连接测试失败，请检查服务地址、密钥与模型名",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 模型连接测试过于频繁。429xx / 02 */
+    AI_CREDENTIAL_TEST_RATE_LIMITED(42902,
+            "连接测试过于频繁，请稍后再试",
+            HttpStatus.TOO_MANY_REQUESTS);
 
     private final int code;
 

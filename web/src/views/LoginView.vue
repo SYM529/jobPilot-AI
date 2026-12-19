@@ -102,119 +102,95 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
-  <section class="login-page">
-    <el-card shadow="never" class="login-card">
-      <template #header>
-        <div class="login-head">
-          <span>登录 JobPilot AI</span>
-          <span class="login-note">登录需要后端认证服务就绪；服务暂不可用时会单独提示，不计为密码错误。</span>
-        </div>
-      </template>
-
-      <el-form label-position="top" @submit.prevent="onSubmit">
-        <el-form-item label="邮箱">
-          <el-input
-            v-model="form.email"
-            type="email"
-            autocomplete="username"
-            placeholder="user@example.com"
-            :disabled="submitting"
-          />
-        </el-form-item>
-        <el-form-item label="密码">
-          <el-input
-            v-model="form.password"
-            type="password"
-            autocomplete="current-password"
-            show-password
-            placeholder="登录密码"
-            :disabled="submitting"
-          />
-        </el-form-item>
-
-        <el-button
-          type="primary"
-          class="submit"
-          :loading="submitting"
-          native-type="submit"
-        >
-          {{ submitting ? '登录中…' : '登录' }}
-        </el-button>
-      </el-form>
-
-      <el-alert
-        v-if="errorMessage"
-        class="login-error"
-        :type="errorKind === 'unavailable' ? 'warning' : 'error'"
-        :closable="false"
-        show-icon
-        :title="errorMessage"
-      >
-        <template #default>
-          <p v-if="errorKind === 'credentials'" class="login-error-line">请检查邮箱与密码后重试。</p>
-          <p v-else-if="errorKind === 'disabled'" class="login-error-line">该账号无法登录；如有疑问请联系管理员。</p>
-          <p v-else-if="errorKind === 'unavailable'" class="login-error-line">
-            认证服务当前暂不可用，与你的输入无关；请稍后重试。
-          </p>
-        </template>
-      </el-alert>
-
-      <div class="login-footer">
-        <el-button link type="primary" @click="goRegister">没有账号？去注册</el-button>
+  <section class="auth-page">
+    <aside class="auth-brand">
+      <div class="auth-brand-top">
+        <span class="auth-brand-mark">J</span>
+        <span>JobPilot AI</span>
       </div>
 
-      <p class="login-hint">
-        登录状态由 HttpOnly Cookie 与内存令牌维护；本站不会把凭据写入任何本地存储。
-      </p>
-    </el-card>
+      <div class="auth-brand-copy">
+        <h1>让每一次求职，<br />都有证据。</h1>
+        <p>从简历解析、事实确认到匹配报告与材料审批，全流程可追溯。</p>
+        <ul class="auth-points">
+          <li>简历与职位只属于你，不接入任何招聘平台</li>
+          <li>只有你确认过的事实，才会参与匹配与材料生成</li>
+          <li>不自动投递，关键动作始终由你决定</li>
+        </ul>
+      </div>
+
+      <p class="auth-brand-foot">人工操作 · 不自动投递 · 凭据不落本地存储</p>
+    </aside>
+
+    <div class="auth-form-wrap">
+      <el-card shadow="never" class="auth-card">
+        <template #header>
+          <div class="auth-card-head">
+            <span>登录 JobPilot AI</span>
+            <span class="auth-card-sub">
+              登录需要后端认证服务就绪；服务暂不可用时会单独提示，不计为密码错误。
+            </span>
+          </div>
+        </template>
+
+        <el-form label-position="top" @submit.prevent="onSubmit">
+          <el-form-item label="邮箱">
+            <el-input
+              v-model="form.email"
+              type="email"
+              size="large"
+              autocomplete="username"
+              placeholder="user@example.com"
+              :disabled="submitting"
+            />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input
+              v-model="form.password"
+              type="password"
+              size="large"
+              autocomplete="current-password"
+              show-password
+              placeholder="登录密码"
+              :disabled="submitting"
+            />
+          </el-form-item>
+
+          <el-button
+            type="primary"
+            class="submit"
+            :loading="submitting"
+            native-type="submit"
+          >
+            {{ submitting ? '登录中…' : '登录' }}
+          </el-button>
+        </el-form>
+
+        <el-alert
+          v-if="errorMessage"
+          class="auth-result"
+          :type="errorKind === 'unavailable' ? 'warning' : 'error'"
+          :closable="false"
+          show-icon
+          :title="errorMessage"
+        >
+          <template #default>
+            <p v-if="errorKind === 'credentials'" class="auth-error-line">请检查邮箱与密码后重试。</p>
+            <p v-else-if="errorKind === 'disabled'" class="auth-error-line">该账号无法登录；如有疑问请联系管理员。</p>
+            <p v-else-if="errorKind === 'unavailable'" class="auth-error-line">
+              认证服务当前暂不可用，与你的输入无关；请稍后重试。
+            </p>
+          </template>
+        </el-alert>
+
+        <div class="auth-footer">
+          <el-button link type="primary" @click="goRegister">没有账号？去注册</el-button>
+        </div>
+
+        <p class="auth-hint">
+          登录状态由 HttpOnly Cookie 与内存令牌维护；本站不会把凭据写入任何本地存储。
+        </p>
+      </el-card>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.login-page {
-  display: flex;
-  justify-content: center;
-  padding-top: 48px;
-}
-
-.login-card {
-  width: 420px;
-}
-
-.login-head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.login-note {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.submit {
-  width: 100%;
-}
-
-.login-error {
-  margin-top: 12px;
-}
-
-.login-error-line {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.login-footer {
-  margin-top: 8px;
-  text-align: center;
-}
-
-.login-hint {
-  margin: 16px 0 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  line-height: 1.7;
-}
-</style>

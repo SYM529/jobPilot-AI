@@ -30,7 +30,9 @@ import com.jobpilot.auth.token.JwtKeyRegistry;
 import com.jobpilot.job.repository.InMemoryJobProvenanceRepository;
 import com.jobpilot.job.repository.InMemoryJobRepository;
 import com.jobpilot.job.service.JdExtractionService;
+import com.jobpilot.job.service.JdUrlImportService;
 import com.jobpilot.job.service.JobService;
+import com.jobpilot.job.service.RemoteOkJobSourceService;
 import com.jobpilot.user.service.CurrentUserProvider;
 
 /**
@@ -40,7 +42,7 @@ import com.jobpilot.user.service.CurrentUserProvider;
  * Bearer 令牌。数据库约束（唯一键/生成列）属 JDBC BLOCKED，不在此冒充。
  */
 @WebMvcTest(
-        controllers = JobController.class,
+        controllers = {JobController.class, JobSourceController.class},
         properties = {
                 "app.auth.jwt.primary-kid=k1",
                 "app.auth.jwt.keys.k1=ERERERERERERERERERERERERERERERERERERERERERE="
@@ -64,8 +66,17 @@ class JobEndpointTest {
     @Autowired
     private InMemoryJobProvenanceRepository provenance;
 
+    @Autowired
+    private JobService jobService;
+
     @MockitoBean
     private JdExtractionService jdExtractionService;
+
+    @MockitoBean
+    private JdUrlImportService jdUrlImportService;
+
+    @MockitoBean
+    private RemoteOkJobSourceService remoteOkJobSourceService;
 
     @BeforeEach
     void reset() {
@@ -303,7 +314,7 @@ class JobEndpointTest {
     @DisplayName("JD 文件提取：200 返回文本与类型，不创建职位")
     void extractJdFile() throws Exception {
         byte[] content = "岗位职责：负责后端服务".getBytes(StandardCharsets.UTF_8);
-        when(jdExtractionService.extract("jd.txt", content))
+        when(jdExtractionService.extract(OWNER, "jd.txt", content))
                 .thenReturn(new JdExtractionService.JdText("岗位职责：负责后端服务", "txt"));
 
         mockMvc.perform(multipart("/api/v1/jobs/jd-extraction")
@@ -321,5 +332,119 @@ class JobEndpointTest {
                         .file(new MockMultipartFile("file", "jd.txt", "text/plain",
                                 "岗位职责".getBytes(StandardCharsets.UTF_8))))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ------------------------------------------------------------------
+    // P0-2：JD 链接导入
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("JD 链接导入：200 返回文本与来源 URL，不创建职位")
+    void importJdFromUrl() throws Exception {
+        when(jdUrlImportService.importFrom("https://example.com/job/1"))
+                .thenReturn(new JdUrlImportService.ImportedText(
+                        "岗位职责：负责后端服务", "https://example.com/job/1", false));
+
+        mockMvc.perform(post("/api/v1/jobs/jd-from-url")
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://example.com/job/1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.text").value("岗位职责：负责后端服务"))
+                .andExpect(jsonPath("$.data.sourceUrl").value("https://example.com/job/1"))
+                .andExpect(jsonPath("$.data.truncated").value(false));
+    }
+
+    @Test
+    @DisplayName("JD 链接导入未登录：401")
+    void importJdFromUrlRequiresAuth() throws Exception {
+        mockMvc.perform(post("/api/v1/jobs/jd-from-url")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"url\":\"https://example.com/job/1\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // ------------------------------------------------------------------
+    // P1-6：公开职位源（RemoteOK）
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("职位源搜索未登录：401 40101")
+    void jobSourceSearchRequiresAuth() throws Exception {
+        mockMvc.perform(get("/api/v1/job-source/remoteok/search").param("keywords", "java"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    @DisplayName("职位源搜索：200 返回候选摘要与粗排声明（不落库）")
+    void jobSourceSearchReturnsCandidates() throws Exception {
+        when(remoteOkJobSourceService.search("java", 20)).thenReturn(
+                new RemoteOkJobSourceService.SearchResult(
+                        "remoteok", java.util.List.of("java"), 3, 1,
+                        java.util.List.of(new RemoteOkJobSourceService.Candidate(
+                                "remoteok:100", "100", "Senior Java Backend Engineer", "Acme",
+                                "Remote", "USD 100000 - 120000",
+                                java.util.List.of("java"), "2026-12-10T00:00:00+00:00",
+                                "https://remoteok.com/remote-jobs/100", "Java and Spring Boot…",
+                                java.util.List.of("java"), 7)),
+                        "粗排仅按关键词命中计算，不是正式匹配分"));
+
+        mockMvc.perform(get("/api/v1/job-source/remoteok/search")
+                        .param("keywords", "java")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.source").value("remoteok"))
+                .andExpect(jsonPath("$.data.returnedCount").value(1))
+                .andExpect(jsonPath("$.data.candidates[0].candidateId").value("remoteok:100"))
+                .andExpect(jsonPath("$.data.candidates[0].roughScore").value(7))
+                .andExpect(jsonPath("$.data.candidates[0].sourceUrl")
+                        .value("https://remoteok.com/remote-jobs/100"))
+                .andExpect(jsonPath("$.data.notice")
+                        .value(org.hamcrest.Matchers.containsString("不是正式匹配分")));
+        org.mockito.Mockito.verify(remoteOkJobSourceService)
+                .search("java", 20);
+    }
+
+    @Test
+    @DisplayName("职位源搜索：服务抛 400（如 keywords 为空）→ 400 40001")
+    void jobSourceSearchInvalidKeywords() throws Exception {
+        when(remoteOkJobSourceService.search(null, 20)).thenThrow(
+                new com.jobpilot.common.exception.BusinessException(
+                        com.jobpilot.common.api.ApiErrorCode.INVALID_ARGUMENT,
+                        "keywords 不能为空"));
+
+        mockMvc.perform(get("/api/v1/job-source/remoteok/search")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
+    }
+
+    @Test
+    @DisplayName("职位源导入未登录：401 40101")
+    void jobSourceImportRequiresAuth() throws Exception {
+        mockMvc.perform(post("/api/v1/job-source/remoteok/import")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"candidateId\":\"remoteok:100\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    @DisplayName("职位源导入：201 创建职位（复用 JobService 校验/来源），响应为职位详情")
+    void jobSourceImportCreatesJob() throws Exception {
+        long jobId = createJob(OWNER);
+        when(remoteOkJobSourceService.importCandidate(OWNER, "remoteok:100"))
+                .thenReturn(jobService.detail(OWNER, jobId));
+
+        mockMvc.perform(post("/api/v1/job-source/remoteok/import")
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"candidateId\":\"remoteok:100\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.data.id").value(jobId))
+                .andExpect(jsonPath("$.data.title").value("后端工程师"));
     }
 }

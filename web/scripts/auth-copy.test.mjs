@@ -90,9 +90,9 @@ check('两页头部提示替换为"服务就绪 / 暂不可用时单独提示"�
   }
 })
 
-check('头部提示的展示结构（login-note / register-note）保留', () => {
-  assert.ok(loginSource.includes('class="login-note"'), 'LoginView 丢失 login-note 容器')
-  assert.ok(registerSource.includes('class="register-note"'), 'RegisterView 丢失 register-note 容器')
+check('头部提示的展示结构（auth-card-sub）保留', () => {
+  assert.ok(loginSource.includes('class="auth-card-sub"'), 'LoginView 丢失头部提示容器')
+  assert.ok(registerSource.includes('class="auth-card-sub"'), 'RegisterView 丢失头部提示容器')
 })
 
 // ---------------------------------------------------------------- 3. 必要提示与流程未被误删

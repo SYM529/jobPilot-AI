@@ -107,137 +107,115 @@ function goLogin(): void {
 </script>
 
 <template>
-  <section class="register-page">
-    <el-card shadow="never" class="register-card">
-      <template #header>
-        <div class="register-head">
-          <span>注册 JobPilot AI 账号</span>
-          <span class="register-note">注册需要后端数据库服务就绪；服务暂不可用时会单独提示，请稍后重试。</span>
-        </div>
-      </template>
-
-      <el-form label-position="top" @submit.prevent="onSubmit">
-        <el-form-item label="邮箱">
-          <el-input
-            v-model="form.email"
-            type="email"
-            autocomplete="username"
-            placeholder="user@example.com"
-            :disabled="submitting"
-          />
-        </el-form-item>
-        <el-form-item label="密码（12~128 字符）">
-          <el-input
-            v-model="form.password"
-            type="password"
-            autocomplete="new-password"
-            show-password
-            placeholder="至少 12 个字符"
-            :disabled="submitting"
-          />
-        </el-form-item>
-        <el-form-item label="展示名（≤64）">
-          <el-input
-            v-model="form.displayName"
-            maxlength="64"
-            show-word-limit
-            placeholder="例如：张三"
-            :disabled="submitting"
-          />
-        </el-form-item>
-
-        <el-button
-          type="primary"
-          class="submit"
-          :loading="submitting"
-          native-type="submit"
-        >
-          {{ submitting ? '注册中…' : '注册' }}
-        </el-button>
-      </el-form>
-
-      <el-alert
-        v-if="successMessage"
-        class="register-result"
-        type="success"
-        :closable="false"
-        show-icon
-        :title="successMessage"
-        description="注册不会自动登录；请使用刚注册的邮箱与密码登录。"
-      />
-
-      <el-alert
-        v-if="errorMessage"
-        class="register-result"
-        :type="errorKind === 'unavailable' ? 'warning' : 'error'"
-        :closable="false"
-        show-icon
-        :title="errorMessage"
-      >
-        <template #default>
-          <ul v-if="errorDetails.length > 0" class="register-details">
-            <li v-for="item in errorDetails" :key="item">{{ item }}</li>
-          </ul>
-          <p v-else-if="errorKind === 'duplicate'" class="register-error-line">
-            请换一个邮箱，或直接用该邮箱登录。
-          </p>
-          <p v-else-if="errorKind === 'unavailable'" class="register-error-line">
-            注册服务当前暂不可用，与你的输入无关；请稍后重试。
-          </p>
-        </template>
-      </el-alert>
-
-      <div class="register-footer">
-        <el-button link type="primary" @click="goLogin">已有账号？去登录</el-button>
+  <section class="auth-page">
+    <aside class="auth-brand">
+      <div class="auth-brand-top">
+        <span class="auth-brand-mark">J</span>
+        <span>JobPilot AI</span>
       </div>
-    </el-card>
+
+      <div class="auth-brand-copy">
+        <h1>从一份简历，<br />建立你的求职证据链。</h1>
+        <p>账号只服务于你自己的求职流程，数据隔离、可追溯、可随时退出。</p>
+        <ul class="auth-points">
+          <li>每个账号的数据相互隔离，越权访问统一拒绝</li>
+          <li>事实、匹配与材料都保留来源与版本</li>
+          <li>注册不会自动登录，也不会自动投递</li>
+        </ul>
+      </div>
+
+      <p class="auth-brand-foot">人工操作 · 不自动投递 · 凭据不落本地存储</p>
+    </aside>
+
+    <div class="auth-form-wrap">
+      <el-card shadow="never" class="auth-card auth-card--wide">
+        <template #header>
+          <div class="auth-card-head">
+            <span>注册 JobPilot AI 账号</span>
+            <span class="auth-card-sub">
+              注册需要后端数据库服务就绪；服务暂不可用时会单独提示，请稍后重试。
+            </span>
+          </div>
+        </template>
+
+        <el-form label-position="top" @submit.prevent="onSubmit">
+          <el-form-item label="邮箱">
+            <el-input
+              v-model="form.email"
+              type="email"
+              size="large"
+              autocomplete="username"
+              placeholder="user@example.com"
+              :disabled="submitting"
+            />
+          </el-form-item>
+          <el-form-item label="密码（12~128 字符）">
+            <el-input
+              v-model="form.password"
+              type="password"
+              size="large"
+              autocomplete="new-password"
+              show-password
+              placeholder="至少 12 个字符"
+              :disabled="submitting"
+            />
+          </el-form-item>
+          <el-form-item label="展示名（≤64）">
+            <el-input
+              v-model="form.displayName"
+              size="large"
+              maxlength="64"
+              show-word-limit
+              placeholder="例如：张三"
+              :disabled="submitting"
+            />
+          </el-form-item>
+
+          <el-button
+            type="primary"
+            class="submit"
+            :loading="submitting"
+            native-type="submit"
+          >
+            {{ submitting ? '注册中…' : '注册' }}
+          </el-button>
+        </el-form>
+
+        <el-alert
+          v-if="successMessage"
+          class="auth-result"
+          type="success"
+          :closable="false"
+          show-icon
+          :title="successMessage"
+          description="注册不会自动登录；请使用刚注册的邮箱与密码登录。"
+        />
+
+        <el-alert
+          v-if="errorMessage"
+          class="auth-result"
+          :type="errorKind === 'unavailable' ? 'warning' : 'error'"
+          :closable="false"
+          show-icon
+          :title="errorMessage"
+        >
+          <template #default>
+            <ul v-if="errorDetails.length > 0" class="auth-error-line">
+              <li v-for="item in errorDetails" :key="item">{{ item }}</li>
+            </ul>
+            <p v-else-if="errorKind === 'duplicate'" class="auth-error-line">
+              请换一个邮箱，或直接用该邮箱登录。
+            </p>
+            <p v-else-if="errorKind === 'unavailable'" class="auth-error-line">
+              注册服务当前暂不可用，与你的输入无关；请稍后重试。
+            </p>
+          </template>
+        </el-alert>
+
+        <div class="auth-footer">
+          <el-button link type="primary" @click="goLogin">已有账号？去登录</el-button>
+        </div>
+      </el-card>
+    </div>
   </section>
 </template>
-
-<style scoped>
-.register-page {
-  display: flex;
-  justify-content: center;
-  padding-top: 32px;
-}
-
-.register-card {
-  width: 460px;
-}
-
-.register-head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.register-note {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.submit {
-  width: 100%;
-}
-
-.register-result {
-  margin-top: 12px;
-}
-
-.register-details {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-}
-
-.register-error-line {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.register-footer {
-  margin-top: 8px;
-  text-align: center;
-}
-</style>

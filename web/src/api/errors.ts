@@ -55,8 +55,14 @@ export class ApiError extends Error {
     })
   }
 
-  /** 供界面展示的一句话描述（不含堆栈）。 */
+  /**
+   * 供界面展示的一句话描述（不含堆栈）。
+   *
+   * 不拼接 requestId：那串十六进制对用户是噪声，且会把正文挤成两行。
+   * 排查时仍可在页面外壳页脚看到最近一次请求 ID（见 App.vue），
+   * 字段本身也保留在 {@link ApiError.requestId} 上。
+   */
   toDisplayText(): string {
-    return this.requestId ? `${this.message}（请求 ID：${this.requestId}）` : this.message
+    return this.message
   }
 }

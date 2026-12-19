@@ -5,8 +5,9 @@
 - 既有 `/health` 保留，字段与语义不变（status/service/env）；
 - 全局错误处理器在此安装，保证错误结构稳定。
 
-**不实现**简历解析、事实核验、岗位匹配与内容生成；这些能力在
-`/api/v1/capabilities` 中显式标记为未实现。
+已提供文档文本解析、简历候选事实抽取、岗位需求抽取、匹配与材料生成、
+语义审查等内部能力；未配置的模型能力如实返回 NOT_CONFIGURED，
+不伪装成功（能力状态见 `/api/v1/capabilities`）。
 """
 
 from fastapi import FastAPI
@@ -14,9 +15,13 @@ from fastapi import FastAPI
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.errors import install_error_handlers
+from app.core.logging_config import configure_logging
 from app.schemas.health import LegacyHealthResponse
 from app.services import semantic_reviewer
 from app.services.health_service import legacy_health
+
+# P2-2：应用与 uvicorn 日志统一为 JSON 行（幂等；不改变 health/业务语义）。
+configure_logging(settings.app_name, settings.log_level)
 
 # 按环境变量装配 T6 provider；未配置时保持 NOT_CONFIGURED（fail-closed）。
 semantic_reviewer.configure_from_env()

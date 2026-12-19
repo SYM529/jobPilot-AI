@@ -94,6 +94,81 @@ export async function extractJdFile(file: File): Promise<JdExtractionResult> {
   })
 }
 
+/** JD 网页链接导入结果（只提取文本，不创建职位）。 */
+export interface JdUrlImportResult {
+  text: string
+  sourceUrl: string
+  truncated: boolean
+}
+
+/**
+ * 从网页链接导入 JD 文本（服务端抓取公开网页正文，SSRF 防护内建）。
+ * 只提取文本，不创建职位；用户核对后仍需调用 `createJob` 才写入职位库。
+ */
+export async function importJdFromUrl(url: string): Promise<JdUrlImportResult> {
+  return request<JdUrlImportResult>({
+    method: 'post',
+    url: '/jobs/jd-from-url',
+    data: { url },
+    timeout: 60_000
+  })
+}
+
+/** 公开职位源候选（P1-6，RemoteOK）：不含 JD 全文；roughScore 是关键词粗排分，不是正式匹配分。 */
+export interface JobSourceCandidate {
+  candidateId: string
+  sourceJobId: string
+  title: string
+  company: string
+  location: string | null
+  salaryText: string | null
+  tags: string[]
+  postedAt: string
+  sourceUrl: string | null
+  excerpt: string
+  matchedKeywords: string[]
+  roughScore: number
+}
+
+/** 公开职位源搜索结果（notice 为服务端固定声明：粗排非正式匹配分、不自动投递）。 */
+export interface JobSourceSearchResult {
+  source: string
+  keywords: string[]
+  fetchedCount: number
+  returnedCount: number
+  candidates: JobSourceCandidate[]
+  notice: string
+}
+
+/**
+ * 从 RemoteOK 公开职位源搜索职位（P1-6；只读、关键词粗排）。
+ * 服务端只请求硬编码的 remoteok.com，外部不可用时返回 503，不伪造结果。
+ */
+export async function searchRemoteOkJobs(
+  keywords: string,
+  limit = 20
+): Promise<JobSourceSearchResult> {
+  return request<JobSourceSearchResult>({
+    method: 'get',
+    url: '/job-source/remoteok/search',
+    params: { keywords, limit },
+    timeout: 60_000
+  })
+}
+
+/**
+ * 把候选导入为当前用户的职位（P1-6）。
+ * 复用既有职位创建校验/去重/字段来源；不会自动创建申请/匹配，也不会自动投递。
+ */
+export async function importRemoteOkJob(candidateId: string): Promise<JobDetail> {
+  return request<JobDetail>({
+    method: 'post',
+    url: '/job-source/remoteok/import',
+    data: { candidateId },
+    timeout: 60_000
+  })
+}
+
 export async function createJob(payload: JobWritePayload): Promise<JobDetail> {
   return request<JobDetail>({ method: 'post', url: '/jobs', data: payload })
 }

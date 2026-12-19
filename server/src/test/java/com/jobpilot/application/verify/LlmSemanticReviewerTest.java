@@ -17,6 +17,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestClient;
 
+import com.jobpilot.ai.credential.AiCredentialCipher;
+import com.jobpilot.ai.credential.AiCredentialProperties;
+import com.jobpilot.ai.credential.AiCredentialRepository;
+import com.jobpilot.ai.credential.AiCredentialResolver;
+import com.jobpilot.ai.credential.AiCredentialService;
+import com.jobpilot.ai.credential.InMemoryAiCredentialRepository;
 import com.jobpilot.application.domain.ApplicationVersion;
 import com.jobpilot.application.domain.ApplicationVersionCause;
 import com.jobpilot.application.domain.ApplicationVersionKind;
@@ -199,6 +205,70 @@ class LlmSemanticReviewerTest {
                 USER, version("正文"), List.of(ref()), List.of(traceItem()), false);
 
         assertThat(review.status()).isEqualTo(VerificationReport.SemanticReviewStatus.UNCERTAIN);
+    }
+
+    @Test
+    @DisplayName("BYOK：已配置个人密钥时，签名请求体携带 credential")
+    void byokCredentialIsInjectedIntoBody() {
+        String kek = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        AiCredentialProperties credProps = new AiCredentialProperties();
+        credProps.setEnabled(true);
+        AiCredentialCipher cipher = AiCredentialCipher.fromSpec("c1", "c1:" + kek);
+        AiCredentialRepository repository = new InMemoryAiCredentialRepository(
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        var encrypted = cipher.encrypt("sk-user-secret", USER, "openai_compatible");
+        repository.save(new AiCredentialRepository.SecretDraft(
+                USER, "openai_compatible", "https://api.deepseek.com/v1", "deepseek-chat",
+                encrypted.ciphertext(), encrypted.iv(), encrypted.keyVersion(),
+                AiCredentialService.fingerprint("sk-user-secret"),
+                AiCredentialService.hint("sk-user-secret"), NOW));
+        AiCredentialResolver resolver = new AiCredentialResolver(repository, cipher, credProps);
+
+        // 重新指向本桩：四参构造用空 properties，需显式覆盖 baseUrl
+        stubBody = """
+                {"reviewerId":"ai-service-semantic-v1","modelStatus":"CONFIGURED",
+                 "mode":"LLM","status":"CLEAN","issues":[],"note":"ok"}
+                """;
+        AiServiceProperties properties = new AiServiceProperties();
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        reviewer = new LlmSemanticReviewer(
+                properties, RestClient.builder().build(),
+                new InternalCallSigner(SECRET, Clock.fixed(NOW, ZoneOffset.UTC)), resolver);
+
+        VerificationReport.SemanticReview review = reviewer.review(
+                USER, version("正文"), List.of(ref()), List.of(traceItem()), false);
+
+        assertThat(review.status()).isEqualTo(VerificationReport.SemanticReviewStatus.CLEAN);
+        String body = capturedBody.get();
+        assertThat(body).contains("\"credential\"");
+        assertThat(body).contains("\"apiKey\":\"sk-user-secret\"");
+        assertThat(body).contains("\"model\":\"deepseek-chat\"");
+        assertThat(body).contains("\"baseUrl\":\"https://api.deepseek.com/v1\"");
+    }
+
+    @Test
+    @DisplayName("BYOK：未配置个人密钥时不注入 credential（保持旧行为）")
+    void byokAbsentCredentialLeavesBodyWithoutCredential() {
+        String kek = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        AiCredentialProperties credProps = new AiCredentialProperties();
+        credProps.setEnabled(true);
+        AiCredentialCipher cipher = AiCredentialCipher.fromSpec("c1", "c1:" + kek);
+        AiCredentialRepository repository = new InMemoryAiCredentialRepository(
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        AiCredentialResolver resolver = new AiCredentialResolver(repository, cipher, credProps);
+        AiServiceProperties properties = new AiServiceProperties();
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        reviewer = new LlmSemanticReviewer(
+                properties, RestClient.builder().build(),
+                new InternalCallSigner(SECRET, Clock.fixed(NOW, ZoneOffset.UTC)), resolver);
+
+        stubBody = """
+                {"reviewerId":"ai-service-semantic-v1","modelStatus":"CONFIGURED",
+                 "mode":"LLM","status":"CLEAN","issues":[],"note":"ok"}
+                """;
+        reviewer.review(USER, version("正文"), List.of(ref()), List.of(traceItem()), false);
+
+        assertThat(capturedBody.get()).doesNotContain("\"credential\"");
     }
 
     // ------------------------------------------------------------------

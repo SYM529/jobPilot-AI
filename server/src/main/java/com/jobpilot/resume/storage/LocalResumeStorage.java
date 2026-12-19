@@ -99,7 +99,10 @@ public class LocalResumeStorage implements ResumeStorage {
         if (key == null || key.isBlank()) {
             throw new IllegalArgumentException("存储键不能为空白");
         }
-        if (key.startsWith("/") || key.startsWith("\\") || key.contains("..")) {
+        // 跨平台一致拒绝：任何反斜杠/盘符也视为非相对键（Linux 上 "C:\Windows\x" 会被
+        // 当成根目录内的普通文件名，若只拦截前导 "/" 与 ".."，该断言只在 Windows 生效）。
+        if (key.startsWith("/") || key.startsWith("\\") || key.contains("\\")
+                || key.indexOf(':') >= 0 || key.contains("..")) {
             throw new IllegalArgumentException("存储键必须是根目录内的相对路径");
         }
         Path resolved = root.resolve(key).normalize();

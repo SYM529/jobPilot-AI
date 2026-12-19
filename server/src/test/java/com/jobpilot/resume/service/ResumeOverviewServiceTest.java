@@ -234,7 +234,7 @@ class ResumeOverviewServiceTest {
     static class StubExtractor implements ResumeTextExtractor {
 
         @Override
-        public ExtractionResult extract(byte[] content, ResumeFileType type) {
+        public ExtractionResult extract(long userId, byte[] content, ResumeFileType type) {
             return ExtractionResult.success("文本");
         }
     }

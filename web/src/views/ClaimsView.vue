@@ -1,5 +1,12 @@
 <template>
-  <div class="claims-page">
+  <div class="claims-page page">
+    <header class="page-head">
+      <h1 class="page-title">事实库</h1>
+      <p class="page-sub">
+        事实是“可以从简历或你自己的陈述里被引用的一句话”。只有你确认过的事实才会进入匹配与生成。
+      </p>
+    </header>
+
     <!-- E.13 / E13-5：身份待定工作区（只读；无解除待定入口） -->
     <el-card shadow="never" class="block">
       <template #header>
@@ -1134,21 +1141,32 @@ async function onEdit(): Promise<void> {
   }
 }
 
-// 从简历页带 ?resumeVersionId= 进入时应用过滤；路由变化时同步
-function applyRouteFilter(): void {
+/**
+ * 同步路由里的 `?resumeVersionId=`，返回筛选条件是否真的发生了变化。
+ *
+ * E.5-E-FIX：进入页面必须以默认筛选（全部状态、第 1 页）加载一次列表。
+ * 之前的实现只在筛选值发生变化时才 reload，于是默认进入时列表为空，
+ * 界面显示"还没有任何事实"，必须手动切换一次下拉才看得到数据——
+ * 这是显示错误，会让人误以为事实丢了。
+ */
+function applyRouteFilter(): boolean {
   const raw = route.query.resumeVersionId
   const parsed = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : null
-  if (parsed !== resumeVersionFilter.value) {
-    resumeVersionFilter.value = parsed
-    page.value = 1
-    void reload()
+  if (parsed === resumeVersionFilter.value) {
+    return false
   }
+  resumeVersionFilter.value = parsed
+  page.value = 1
+  return true
 }
 
-watch(() => route.query.resumeVersionId, applyRouteFilter)
+watch(() => route.query.resumeVersionId, () => {
+  if (applyRouteFilter()) void reload()
+})
 
 onMounted(() => {
   applyRouteFilter()
+  void reload()
   void loadPending()
 })
 </script>

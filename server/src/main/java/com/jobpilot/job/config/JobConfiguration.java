@@ -6,7 +6,9 @@ import org.springframework.context.annotation.Configuration;
 import com.jobpilot.job.repository.JobProvenanceRepository;
 import com.jobpilot.job.repository.JobRepository;
 import com.jobpilot.job.service.JdExtractionService;
+import com.jobpilot.job.service.JdUrlImportService;
 import com.jobpilot.job.service.JobService;
+import com.jobpilot.job.service.RemoteOkJobSourceService;
 import com.jobpilot.resume.parse.ResumeTextExtractor;
 import com.jobpilot.resume.service.ResumeUploadValidator;
 
@@ -25,5 +27,17 @@ public class JobConfiguration {
     public JdExtractionService jdExtractionService(
             ResumeUploadValidator validator, ResumeTextExtractor extractor) {
         return new JdExtractionService(validator, extractor);
+    }
+
+    /** JD 链接导入：服务端抓取公开网页并提取正文（SSRF 防护内建，只提取、不落库）。 */
+    @Bean
+    public JdUrlImportService jdUrlImportService() {
+        return new JdUrlImportService();
+    }
+
+    /** 公开职位源（P1-6，仅 RemoteOK）：搜索粗排 + 导入为职位（复用 JobService 校验/去重）。 */
+    @Bean
+    public RemoteOkJobSourceService remoteOkJobSourceService(JobService jobService) {
+        return new RemoteOkJobSourceService(jobService);
     }
 }

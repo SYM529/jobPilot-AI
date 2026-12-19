@@ -8,6 +8,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.jobpilot.ai.credential.AiCredentialRepository;
+import com.jobpilot.ai.credential.InMemoryAiCredentialRepository;
+import com.jobpilot.ai.credential.JdbcAiCredentialRepository;
 import com.jobpilot.aitask.repository.AiTaskRepository;
 import com.jobpilot.aitask.repository.InMemoryAiTaskRepository;
 import com.jobpilot.aitask.repository.JdbcAiTaskRepository;
@@ -116,6 +119,15 @@ public class PersistenceConfiguration {
         return new InMemoryAiTaskRepository(Clock.systemUTC());
     }
 
+    /** 用户模型密钥（E.24-A）：内存实现重启丢失，生产用 jdbc。 */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_MEMORY, matchIfMissing = true)
+    public AiCredentialRepository memoryAiCredentialRepository() {
+        return new InMemoryAiCredentialRepository(Clock.systemUTC());
+    }
+
     // ------------------------------------------------------------------
     // jdbc（需真实数据库；缺 JdbcTemplate 即启动失败）
     // ------------------------------------------------------------------
@@ -164,5 +176,14 @@ public class PersistenceConfiguration {
             havingValue = PersistenceProperties.MODE_JDBC)
     public AiTaskRepository jdbcAiTaskRepository(JdbcTemplate jdbcTemplate) {
         return new JdbcAiTaskRepository(jdbcTemplate, Clock.systemUTC());
+    }
+
+    /** 用户模型密钥（E.24-A）：{@code user_ai_credentials}（V23）持久化实现。 */
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "app.persistence", name = "mode",
+            havingValue = PersistenceProperties.MODE_JDBC)
+    public AiCredentialRepository jdbcAiCredentialRepository(JdbcTemplate jdbcTemplate) {
+        return new JdbcAiCredentialRepository(jdbcTemplate, Clock.systemUTC());
     }
 }
