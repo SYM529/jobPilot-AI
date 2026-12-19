@@ -214,7 +214,8 @@ public class ApplicationController {
         MaterialGenerationService.GenerationOutcome outcome = generationService.generate(
                 userId, applicationId,
                 new MaterialGenerationService.GenerateCommand(
-                        kind, request.matchId(), request.hrMessage()));
+                        kind, request.matchId(), request.hrMessage(),
+                        Boolean.TRUE.equals(request.jdTailored())));
         return ApiResponse.ok(
                 GenerationOutcomeView.from(outcome),
                 RequestIdFilter.currentRequestId(httpRequest));
@@ -272,8 +273,14 @@ public class ApplicationController {
     public record EditContentRequest(String kind, String content) {
     }
 
-    /** 生成请求（kind 必填；matchId 可选；hrMessage 仅 reply 允许，视为不可信输入）。 */
-    public record GenerateMaterialRequest(String kind, Long matchId, String hrMessage) {
+    /**
+     * 生成请求（kind 必填；matchId 可选；hrMessage 仅 reply 允许，视为不可信输入）。
+     *
+     * <p>{@code jdTailored}：仅 resume + matchId 时有效，按既有匹配报告重排事实并标注
+     * JD 命中（不改写事实原文）。缺失时默认 false，行为与旧版完全一致。
+     */
+    public record GenerateMaterialRequest(
+            String kind, Long matchId, String hrMessage, Boolean jdTailored) {
     }
 
     /** 生成结果视图（草稿语义明示：非人工批准、非已投递）。 */

@@ -26,7 +26,10 @@ import com.jobpilot.common.api.ApiErrorCode;
 import com.jobpilot.common.exception.BusinessException;
 import com.jobpilot.job.domain.Job;
 import com.jobpilot.job.repository.JobRepository;
+import com.jobpilot.match.api.MatchViews;
 import com.jobpilot.match.repository.JobMatchRepository;
+import com.jobpilot.match.service.MatchReportCodec;
+import com.jobpilot.match.domain.JobMatch;
 import com.jobpilot.resume.domain.ResumeVersion;
 import com.jobpilot.resume.repository.ResumeVersionRepository;
 
@@ -106,6 +109,12 @@ public class MaterialGenerationService {
 
     private final MaterialContentAssembler assembler;
 
+    /** JD 定向优化（重排/标注/摘要）；仅 jdTailored=true 时使用。 */
+    private final JdTailoringService jdTailoring;
+
+    /** 从已落库的匹配报告解码命中信息（复用，不另算关键词）。 */
+    private final MatchReportCodec matchReportCodec;
+
     /**
      * 提交阶段的事务执行器：{@code jdbc} 模式为 {@code TransactionTemplate}，
      * {@code memory} 模式为 {@code null}（直接执行，不开启数据库事务）。
@@ -147,6 +156,23 @@ public class MaterialGenerationService {
             MaterialGenerator generator,
             MaterialContentAssembler assembler,
             TransactionOperations transactions) {
+        // 兼容构造器：仅用于非 JD 单测；JD 路径需经全参构造器注入 MatchReportCodec。
+        this(applications, jobs, resumeVersions, jobMatches, claimService, store,
+                generator, assembler, new JdTailoringService(), null, transactions);
+    }
+
+    public MaterialGenerationService(
+            ApplicationRepository applications,
+            JobRepository jobs,
+            ResumeVersionRepository resumeVersions,
+            JobMatchRepository jobMatches,
+            ClaimService claimService,
+            ApplicationMaterialRepository store,
+            MaterialGenerator generator,
+            MaterialContentAssembler assembler,
+            JdTailoringService jdTailoring,
+            MatchReportCodec matchReportCodec,
+            TransactionOperations transactions) {
         this.applications = Objects.requireNonNull(applications, "applications 不能为 null");
         this.jobs = Objects.requireNonNull(jobs, "jobs 不能为 null");
         this.resumeVersions = Objects.requireNonNull(resumeVersions, "versions 不能为 null");
@@ -155,6 +181,9 @@ public class MaterialGenerationService {
         this.store = Objects.requireNonNull(store, "store 不能为 null");
         this.generator = Objects.requireNonNull(generator, "generator 不能为 null");
         this.assembler = Objects.requireNonNull(assembler, "assembler 不能为 null");
+        this.jdTailoring = Objects.requireNonNull(jdTailoring, "jdTailoring 不能为 null");
+        // 允许为 null：兼容构造器（非 JD 单测）不解码报告；JD 路径在 generate 中 fail-fast。
+        this.matchReportCodec = matchReportCodec;
         this.transactions = transactions;
     }
 
@@ -162,11 +191,17 @@ public class MaterialGenerationService {
     public static final int MAX_HR_MESSAGE_LENGTH = 4000;
 
     /** 生成命令（客户端只提供材料类型、可选匹配上下文标识与可选 HR 消息）。 */
-    public record GenerateCommand(ApplicationVersionKind kind, Long matchId, String hrMessage) {
+    public record GenerateCommand(
+            ApplicationVersionKind kind, Long matchId, String hrMessage, boolean jdTailored) {
 
         /** 不含 HR 消息的便捷构造（非 REPLY 材料使用）。 */
         public GenerateCommand(ApplicationVersionKind kind, Long matchId) {
-            this(kind, matchId, null);
+            this(kind, matchId, null, false);
+        }
+
+        /** 兼容旧调用：不含 JD 优化标志（默认 false，行为不变）。 */
+        public GenerateCommand(ApplicationVersionKind kind, Long matchId, String hrMessage) {
+            this(kind, matchId, hrMessage, false);
         }
     }
 
@@ -211,14 +246,28 @@ public class MaterialGenerationService {
                     .orElseThrow(() -> new BusinessException(
                             ApiErrorCode.RESUME_VERSION_NOT_FOUND, null));
         }
+        JobMatch match = null;
         if (command.matchId() != null) {
-            var match = jobMatches.findByIdAndUserId(command.matchId(), userId)
+            match = jobMatches.findByIdAndUserId(command.matchId(), userId)
                     .orElseThrow(() -> new BusinessException(ApiErrorCode.MATCH_NOT_FOUND, null));
             if (match.jobId() != application.jobId()
                     || (application.resumeVersionId() != null
                             && match.resumeVersionId() != application.resumeVersionId())) {
                 throw new BusinessException(ApiErrorCode.BUSINESS_ERROR,
                         "匹配记录与申请的职位或简历版本不一致");
+            }
+        }
+
+        // ①b JD 定向优化前置校验（fail-closed）：必须 resume + 有匹配报告 + 版本一致。
+        //    无匹配报告时拒绝——不伪造"命中"，如实要求先发起匹配。
+        if (command.jdTailored()) {
+            if (command.kind() != ApplicationVersionKind.RESUME) {
+                throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT,
+                        "JD 定向优化仅支持简历（resume）材料");
+            }
+            if (match == null) {
+                throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT,
+                        "JD 定向优化需要 matchId：请先为该职位发起匹配，再从匹配结果进入");
             }
         }
 
@@ -257,12 +306,57 @@ public class MaterialGenerationService {
                     fact.claim().claimType().dbValue(),
                     fact.claim().claimText()));
         }
-        MaterialContentAssembler.Assembled assembled = assembler.assemble(
-                command.kind(), job.title(), job.company(), statedFacts, hrMessage);
+
+        String generatorTag = "generation:" + generator.generatorId();
+        MaterialContentAssembler.Assembled assembled;
+        if (command.jdTailored()) {
+            if (matchReportCodec == null) {
+                throw new BusinessException(ApiErrorCode.INTERNAL_ERROR,
+                        "JD 定向优化未装配匹配报告解码器（配置错误，已关闭）");
+            }
+            // JD 优化：从既有报告解码命中 → 重排事实（仅顺序）+ 独立标注/摘要。
+            // 事实文本仍逐字取自 Claim，标注不拼入正文。
+            MatchViews.Report report = matchReportCodec.decode(match);
+            JdTailoringService.Tailoring tailored = jdTailoring.tailor(report, orderedFacts);
+            List<ClaimService.AdmittedFact> reordered = reorderFacts(orderedFacts, tailored.orderedClaimIds());
+            List<MaterialContentAssembler.StatedFact> reorderedStated = new ArrayList<>();
+            for (ClaimService.AdmittedFact fact : reordered) {
+                reorderedStated.add(new MaterialContentAssembler.StatedFact(
+                        fact.claim().claimId(), fact.claim().claimType().dbValue(),
+                        fact.claim().claimText()));
+            }
+            assembled = assembler.assembleJdTailored(
+                    job.title(), job.company(), reorderedStated,
+                    tailored.annotations(), tailored.summaryBlock());
+            orderedFacts = reordered;
+            generatorTag = "generation:jd-tailored-v1";
+        } else {
+            assembled = assembler.assemble(
+                    command.kind(), job.title(), job.company(), statedFacts, hrMessage);
+        }
 
         // ⑥–⑦ 提交阶段：仅这一步写库，放进事务；准备阶段（含可能的 AI 选择）在事务外。
+        final List<ClaimService.AdmittedFact> committedFacts = orderedFacts;
+        final String committedTag = generatorTag;
         return inTransaction(status -> commit(
-                userId, applicationId, command, assembled, orderedFacts));
+                userId, applicationId, command, assembled, committedFacts, committedTag));
+    }
+
+    /** 按目标 claimId 顺序重排事实（不改动任何事实内容）。 */
+    private static List<ClaimService.AdmittedFact> reorderFacts(
+            List<ClaimService.AdmittedFact> facts, List<String> orderedClaimIds) {
+        Map<String, ClaimService.AdmittedFact> byId = new LinkedHashMap<>();
+        for (ClaimService.AdmittedFact fact : facts) {
+            byId.put(fact.claim().claimId(), fact);
+        }
+        List<ClaimService.AdmittedFact> out = new ArrayList<>();
+        for (String claimId : orderedClaimIds) {
+            ClaimService.AdmittedFact fact = byId.get(claimId);
+            if (fact != null) {
+                out.add(fact);
+            }
+        }
+        return List.copyOf(out);
     }
 
     /**
@@ -275,7 +369,8 @@ public class MaterialGenerationService {
     private GenerationOutcome commit(
             long userId, long applicationId, GenerateCommand command,
             MaterialContentAssembler.Assembled assembled,
-            List<ClaimService.AdmittedFact> orderedFacts) {
+            List<ClaimService.AdmittedFact> orderedFacts,
+            String generatorTag) {
         applications.lockByIdAndUserId(userId, applicationId);
         // cause（E.7-D）：业务动作口径——该 kind 尚无版本 = 首次生成（CREATE）；
         // 已有版本 = 重新生成（REGENERATE）。生成器标识放 generator，二者不混用。
@@ -288,15 +383,14 @@ public class MaterialGenerationService {
                 : ApplicationVersionCause.CREATE;
         ApplicationVersion version = store.appendVersion(
                 userId, applicationId, command.kind(), assembled.content(),
-                cause, "generation:" + generator.generatorId());
+                cause, generatorTag);
 
         // ⑦ 引用快照从组装结果构造（同源）、一次性绑定确切 versionId；
         //    失败 → 精确补偿本次版本（jdbc 下事务整体回滚，补偿与事务共用失败路径）
         try {
             List<GenerationClaimRef> refs =
                     buildAndRecordRefs(userId, version, assembled, orderedFacts);
-            return new GenerationOutcome(version, refs,
-                    "generation:" + generator.generatorId(), notice());
+            return new GenerationOutcome(version, refs, generatorTag, notice());
         } catch (RuntimeException ex) {
             try {
                 store.removeVersion(userId, applicationId, version.id());

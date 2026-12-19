@@ -2,6 +2,7 @@ package com.jobpilot.application.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.jobpilot.application.domain.ApplicationVersionKind;
@@ -176,6 +177,46 @@ public class MaterialContentAssembler {
         }
         out.append("如需补充材料请告知，我会及时提供。").append(footer());
         return new MaterialContentAssembler.Assembled(out.toString(), List.copyOf(stated));
+    }
+
+    /**
+     * JD 定向优化版简历：事实原文逐字保留，仅重排 + 追加独立标注行/摘要块。
+     *
+     * <p><b>标注与事实分离</b>：命中标注以独立行输出（前缀 {@code [命中JD]}），
+     * 不拼进 {@code StatedFact.text}——content 中的事实行仍逐字等于 Claim 原文，
+     * refs 与 statedClaimIds 仍同源，锚点校验不受影响。
+     *
+     * @param orderedFacts 已按 JD 命中度重排的事实（文本 = Claim 原文）
+     * @param annotations  claimId → 命中标注（来自既有匹配报告，非新算法）
+     * @param summaryBlock 匹配摘要块（来自既有匹配报告）
+     */
+    public Assembled assembleJdTailored(
+            String jobTitle, String company, List<StatedFact> orderedFacts,
+            Map<String, JdTailoringService.HitAnnotation> annotations,
+            String summaryBlock) {
+        Objects.requireNonNull(annotations, "annotations 不能为 null");
+        List<StatedFact> facts = orderedFacts == null ? List.of() : orderedFacts;
+        StringBuilder out = new StringBuilder();
+        out.append(targetLine(jobTitle, company)).append("\n\n");
+        if (summaryBlock != null && !summaryBlock.isBlank()) {
+            out.append(summaryBlock).append("\n");
+        }
+        out.append("【按 JD 相关度排列的已确认事实（原文逐字引用，标注非事实正文）】\n");
+        List<String> stated = new ArrayList<>();
+        if (facts.isEmpty()) {
+            out.append("（待补充：暂无可引用的已确认事实）\n\n");
+        }
+        for (StatedFact fact : facts) {
+            out.append("- ").append(fact.text()).append("\n");
+            stated.add(fact.claimId());
+            JdTailoringService.HitAnnotation ann = annotations.get(fact.claimId());
+            if (ann != null && (!ann.matchedKeywords().isEmpty() || !ann.requirementIds().isEmpty())) {
+                out.append("  [命中JD] 要求 ").append(String.join(", ", ann.requirementIds()))
+                        .append("；关键词 ").append(String.join(", ", ann.matchedKeywords())).append("\n");
+            }
+        }
+        out.append("\n").append(footer());
+        return new Assembled(out.toString(), List.copyOf(stated));
     }
 
     private static String sectionLabel(String category) {
