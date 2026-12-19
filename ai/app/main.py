@@ -15,9 +15,13 @@ from fastapi import FastAPI
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.errors import install_error_handlers
+from app.core.logging_config import configure_logging
 from app.schemas.health import LegacyHealthResponse
 from app.services import semantic_reviewer
 from app.services.health_service import legacy_health
+
+# P2-2：应用与 uvicorn 日志统一为 JSON 行（幂等；不改变 health/业务语义）。
+configure_logging(settings.app_name, settings.log_level)
 
 # 按环境变量装配 T6 provider；未配置时保持 NOT_CONFIGURED（fail-closed）。
 semantic_reviewer.configure_from_env()
