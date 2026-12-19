@@ -94,3 +94,38 @@ export function normalizeForCompare(text: string): string {
 export function readDownloadBytes(downloadPath: string): Buffer {
   return readFileSync(downloadPath)
 }
+
+/** 轮询等待 mock 服务就绪（E2E 夹具自带，不依赖外部进程）。 */
+export async function waitForService(url: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url)
+      if (response.ok) return
+    } catch {
+      // 尚未监听，继续轮询
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  throw new Error(`服务未在 ${timeoutMs}ms 内就绪：${url}`)
+}
+
+/** 用 API 登录拿 access token，供 E2E 清理（如删除 BYOK 凭据）使用。 */
+export async function apiAccessToken(): Promise<string> {
+  const { email, password } = requireCredentials()
+  const base = process.env.E2E_API_TARGET ?? 'http://127.0.0.1:8081'
+  const response = await fetch(`${base}/api/v1/auth/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password })
+  })
+  if (!response.ok) {
+    throw new Error(`E2E 清理登录失败：HTTP ${response.status}`)
+  }
+  const body = (await response.json()) as { data?: { accessToken?: string } }
+  const token = body.data?.accessToken
+  if (!token) {
+    throw new Error('E2E 清理登录响应缺少 accessToken')
+  }
+  return token
+}

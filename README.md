@@ -230,7 +230,8 @@ $env:E2E_NO_BUILD="1"; npm run test:e2e # 复用已有 dist，跳过构建
 ```
 
 - 前置：后端与 MySQL 已启动（`docker compose up -d`，等待 healthy），`GET http://127.0.0.1:8081/api/v1/ready` 返回 200。`E2E_API_TARGET` 可改后端地址，`E2E_PORT` 可改静态服务端口。导出文件内容语义断言还需 `ai/.venv` 的 Python（pypdf 是 `ai/requirements.txt` 正式依赖），或用 `E2E_PYTHON` 指向装了 pypdf 的解释器。
-- 覆盖（11 条）：未登录跳转登录并保留 redirect、UI 登录/退出、凭据不落 localStorage 且 refresh cookie 不可被 JS 读取、申请详情导出 DOCX/PDF（校验真实文件头）、**导出文件内容语义断言**（DOCX 逐段提取后与页面当前版本正文逐字一致；PDF 用 pypdf 提取并断言职位名/公司名/匹配摘要等锚点）、面试准备弹窗（事实支撑/差距题）、投递记录跟进复盘卡片、职位页链接导入 JD 并拦截内网地址（SSRF）、**公开网页链接抓取成功**（真实抓取 example.com → 正文填入 JD + 来源链接自动填充，只提取不保存）。
+- BYOK 前置：`APP_AI_CREDENTIAL_ENABLED=true` + `APP_AI_CREDENTIAL_ALLOW_HTTP=true`（本地开发开关）且 AI 容器可解析 `host.docker.internal`（Docker Desktop 默认支持）；BYOK 套件自带 mock LLM（`web/e2e/mock-llm.py`，绑定 0.0.0.0，AI 容器经 `host.docker.internal` 访问），用 `E2E_MOCK_PORT` 可改端口（默认 18081）。套件自行保存/删除测试账号的 mock 凭据，结束后账号回到未配置基线。
+- 覆盖（13 条）：未登录跳转登录并保留 redirect、UI 登录/退出、凭据不落 localStorage 且 refresh cookie 不可被 JS 读取、申请详情导出 DOCX/PDF（校验真实文件头）、**导出文件内容语义断言**（DOCX 逐段提取后与页面当前版本正文逐字一致；PDF 用 pypdf 提取并断言职位名/公司名/匹配摘要等锚点）、面试准备弹窗（事实支撑/差距题）、投递记录跟进复盘卡片、职位页链接导入 JD 并拦截内网地址（SSRF）、**公开网页链接抓取成功**（真实抓取 example.com → 正文填入 JD + 来源链接自动填充，只提取不保存）、**BYOK 端到端**（设置页保存个人 Key → 测试连接成功且不回显密钥 → 材料核验走用户 Key，语义审查模式为 `LLM` 且结论 `CLEAN`）。
 - E2E 依赖运行中的后端与测试账号，**未纳入 CI**（CI 4 个 job 不变）；失败截图与 trace 落在 `web/test-results/`（已 gitignore）。
 
 前端组件级单测（P2-5，Vitest + @vue/test-utils + jsdom + 真实 Element Plus，无需浏览器与后端）：
@@ -320,7 +321,7 @@ python scripts/loadtest.py --endpoint /api/v1/ready --requests 40 --concurrency 
 - 不做自动投递、不自动发消息；这是产品边界，不是待补功能。
 - 登录失败限流默认 `memory`（单实例内存，重启清零）；Compose 设为 `jdbc`（`login_attempts` 表，V25）实现多实例共享计数——滑动窗口的 `isBlocked` 与 `recordFailure` 为两条独立语句，极端并发在途请求可能略超阈值（不会漏拦持续尝试）；网关层 Nginx `limit_req` 仍建议作为纵深防御。
 - AI 服务的 nonce 防重放存储在进程内存，多实例之间不共享。
-- 前端已有组件级单测（`npm run test:unit`，Vitest，8 文件 84 项，含 `ApprovalPanel`、`SettingsView`、`VerificationPanel`、`JobsView.import.spec.ts`，已纳入 CI）与 Playwright E2E（`npm run test:e2e`，11 条只读链路，依赖运行中的后端与测试账号，未纳入 CI）；生成/审批/导出等写链路前端侧已由组件单测覆盖（mock API），真实前后端联调仍以手工 + 只读 E2E 为主。
+- 前端已有组件级单测（`npm run test:unit`，Vitest，8 文件 84 项，含 `ApprovalPanel`、`SettingsView`、`VerificationPanel`、`JobsView.import.spec.ts`，已纳入 CI）与 Playwright E2E（`npm run test:e2e`，13 条链路，依赖运行中的后端与测试账号，未纳入 CI）；生成/审批/导出等写链路前端侧已由组件单测覆盖（mock API），真实前后端联调仍以手工 + 只读 E2E 为主。
 - 生产数据库 TLS 已在本地 Docker 环境验证（`scripts/verify_prod_tls.py`），Nginx HTTPS 仍为自签证书；真实域名证书、备份恢复演练与生产容量压测仍未做（`scripts/loadtest.py` 仅本机单实例基线）。
 - JD 链接导入只抓取服务端直连可访问的公开网页（不执行 JS，脚本渲染页可能无文本）；受 SSRF 防护限制不能访问内网/本机地址。
 - 面试准备与跟进提醒均为确定性规则派生（不调用大模型、不主动外发通知）；面试准备需该职位已有匹配报告。
