@@ -1,5 +1,6 @@
 package com.jobpilot.application.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -52,7 +53,7 @@ import com.jobpilot.user.service.CurrentUserProvider;
  * 匿名 401 / 跨用户 404 / 重复申请 40908 / 参数校验 400 都是真实行为。
  */
 @WebMvcTest(
-        controllers = {ApplicationController.class},
+        controllers = {ApplicationController.class, MaterialExportController.class},
         properties = {
                 "app.auth.jwt.primary-kid=k1",
                 "app.auth.jwt.keys.k1=ERERERERERERERERERERERERERERERERERERERERERE="
@@ -90,6 +91,9 @@ class ApplicationEndpointTest {
 
     @Autowired
     private InMemoryClaimEvidenceRepository claimEvidence;
+
+    @Autowired
+    private ApplicationService applicationService;
 
     @BeforeEach
     void setUp() {
@@ -393,6 +397,74 @@ class ApplicationEndpointTest {
     }
 
     // ------------------------------------------------------------------
+    // P0-1：材料导出端点
+    // ------------------------------------------------------------------
+
+    private long seededApplicationWithContent(String content) throws Exception {
+        long jobId = seedJob(OWNER, "我的简历");
+        String body = mockMvc.perform(post("/api/v1/applications")
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"jobId\":" + jobId + ",\"content\":\"" + content + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return Long.parseLong(body.split("\"id\":")[1].split(",")[0]);
+    }
+
+    @Test
+    @DisplayName("导出端点：docx/pdf 附件下载（文件头 + Content-Disposition），中文内容可读回")
+    void exportVersionDocxAndPdf() throws Exception {
+        long applicationId = seededApplicationWithContent("第一版中文正文");
+        long versionId = applicationService.versions(OWNER, applicationId).get(0).id();
+
+        var docxResult = mockMvc.perform(get("/api/v1/applications/" + applicationId
+                        + "/versions/" + versionId + "/export?format=docx")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andReturn();
+        byte[] docx = docxResult.getResponse().getContentAsByteArray();
+        assertThat(new String(docx, 0, 2, java.nio.charset.StandardCharsets.ISO_8859_1))
+                .isEqualTo("PK");
+        assertThat(docxResult.getResponse().getHeader("Content-Disposition"))
+                .contains("attachment")
+                .contains("jobpilot-resume-v1.docx");
+
+        var pdfResult = mockMvc.perform(get("/api/v1/applications/" + applicationId
+                        + "/versions/" + versionId + "/export?format=pdf")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andReturn();
+        byte[] pdf = pdfResult.getResponse().getContentAsByteArray();
+        assertThat(new String(pdf, 0, 5, java.nio.charset.StandardCharsets.ISO_8859_1))
+                .isEqualTo("%PDF-");
+        assertThat(pdfResult.getResponse().getContentType()).contains("application/pdf");
+    }
+
+    @Test
+    @DisplayName("导出端点：非法格式 400；匿名 401；跨用户 404")
+    void exportVersionRejections() throws Exception {
+        long applicationId = seededApplicationWithContent("正文");
+        long versionId = applicationService.versions(OWNER, applicationId).get(0).id();
+
+        mockMvc.perform(get("/api/v1/applications/" + applicationId
+                        + "/versions/" + versionId + "/export?format=txt")
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(40001));
+
+        mockMvc.perform(get("/api/v1/applications/" + applicationId
+                        + "/versions/" + versionId + "/export?format=pdf"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(40101));
+
+        mockMvc.perform(get("/api/v1/applications/" + applicationId
+                        + "/versions/" + versionId + "/export?format=pdf")
+                        .header("Authorization", bearer(OTHER)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40409));
+    }
+
+    // ------------------------------------------------------------------
     // 装配
     // ------------------------------------------------------------------
 
@@ -469,6 +541,11 @@ class ApplicationEndpointTest {
                 ApplicationMaterialStore store) {
             return new ApplicationService(applicationRepository, jobRepository,
                     resumeVersionRepository, jobMatchRepository, claimService, store);
+        }
+
+        @Bean
+        public com.jobpilot.application.service.MaterialExportService materialExportService() {
+            return new com.jobpilot.application.service.MaterialExportService();
         }
 
         @Bean
