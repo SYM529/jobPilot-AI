@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "JobPilot JD 一键导入",
+  "version": "1.0.0",
+  "description": "在招聘网站职位详情页点击悬浮按钮，一键抓取职位信息并导入 JobPilot 职位管理（仅本机 https://localhost）。",
+  "permissions": ["tabs"],
+  "host_permissions": ["https://localhost/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.zhipin.com/*",
+        "https://*.lagou.com/*",
+        "https://*.liepin.com/*",
+        "https://*.51job.com/*",
+        "https://*.zhaopin.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
