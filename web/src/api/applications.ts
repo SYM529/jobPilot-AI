@@ -9,7 +9,7 @@
  * - 本阶段无任何自动投递/外部动作端点。
  */
 
-import { AI_REQUEST_TIMEOUT_MS, request } from './http'
+import { AI_REQUEST_TIMEOUT_MS, http, request } from './http'
 import { ApiError } from './errors'
 
 /**
@@ -168,14 +168,40 @@ export async function generateMaterial(
   applicationId: number,
   kind: string,
   matchId?: number,
-  hrMessage?: string
+  hrMessage?: string,
+  jdTailored = false
 ): Promise<GenerationOutcome> {
   return request<GenerationOutcome>({
     method: 'post',
     url: `/applications/${applicationId}/generate`,
-    data: { kind, matchId: matchId ?? null, hrMessage: hrMessage ?? null },
+    data: {
+      kind,
+      matchId: matchId ?? null,
+      hrMessage: hrMessage ?? null,
+      jdTailored
+    },
     timeout: AI_REQUEST_TIMEOUT_MS
   })
+}
+
+/**
+ * 导出材料版本（docx / pdf 字节流，ATS 友好）。
+ *
+ * 复用同一 axios 实例：鉴权头与 401 刷新重放一致；响应为二进制（不走 JSON 信封）。
+ * 文件名由后端 Content-Disposition 给出，前端另行传入用于本地保存。
+ */
+export async function exportApplicationVersion(
+  applicationId: number,
+  versionId: number,
+  format: 'docx' | 'pdf'
+): Promise<Blob> {
+  const response = await http.request<Blob>({
+    method: 'get',
+    url: `/applications/${applicationId}/versions/${versionId}/export`,
+    params: { format },
+    responseType: 'blob'
+  })
+  return response.data
 }
 
 /** 编辑申请材料 = 追加新版本（服务端为准；历史不可覆盖）。 */
@@ -633,6 +659,91 @@ export async function getVersionVerification(
   return request<VerificationReport>({
     method: 'get',
     url: `/applications/${applicationId}/versions/${versionId}/verification`,
+    timeout: AI_REQUEST_TIMEOUT_MS
+  })
+}
+
+/** 面试准备：一条可引用的事实片段（claimId 为空 = 纯简历摘录证据）。 */
+export interface InterviewFactSnippet {
+  claimId: string | null
+  text: string
+}
+
+/** 面试准备：一道题（kind: fact_based 事实支撑题 | gap 差距题）。 */
+export interface InterviewQuestionItem {
+  requirementId: string
+  category: string
+  level: string
+  requirementText: string
+  verdict: string
+  matchedKeywords: string[]
+  facts: InterviewFactSnippet[]
+  question: string
+  starHint: string
+  kind: string
+}
+
+/** 面试准备结果（只读，不落库、不修改任何材料）。 */
+export interface InterviewPrep {
+  applicationId: number
+  jobId: number
+  jobTitle: string
+  company: string
+  matchId: number | null
+  verdict: string
+  scoreText: string
+  questionCount: number
+  factBasedCount: number
+  gapCount: number
+  questions: InterviewQuestionItem[]
+  notice: string
+}
+
+/**
+ * 面试准备（只读）：基于已确认事实 + 该职位最新匹配报告的确定性问答草稿。
+ * 该职位尚无匹配报告时 404（需先发起匹配）。
+ */
+export async function getInterviewPrep(applicationId: number): Promise<InterviewPrep> {
+  return request<InterviewPrep>({
+    method: 'get',
+    url: `/applications/${applicationId}/interview-prep`,
+    timeout: AI_REQUEST_TIMEOUT_MS
+  })
+}
+
+/** 单条跟进提醒（kind: action_required 待处理 | stale 超期未更新）。 */
+export interface FollowUpReminder {
+  applicationId: number
+  jobId: number
+  jobTitle: string | null
+  company: string | null
+  status: string
+  appliedAt: string | null
+  updatedAt: string | null
+  daysSinceUpdate: number
+  kind: string
+  suggestion: string
+}
+
+/** 跟进提醒 + 结果复盘（只读派生，不改任何申请状态）。 */
+export interface FollowUpReview {
+  totalApplications: number
+  byStatus: Record<string, number>
+  activeCount: number
+  completedCount: number
+  failedCount: number
+  withdrawnCount: number
+  reminderCount: number
+  reminders: FollowUpReminder[]
+  generatedAt: string
+  notice: string
+}
+
+/** 读取当前用户的跟进提醒与结果复盘（只读）。 */
+export async function getFollowUpReview(): Promise<FollowUpReview> {
+  return request<FollowUpReview>({
+    method: 'get',
+    url: '/follow-ups',
     timeout: AI_REQUEST_TIMEOUT_MS
   })
 }
