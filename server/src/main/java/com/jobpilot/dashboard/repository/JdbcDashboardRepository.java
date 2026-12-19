@@ -14,8 +14,9 @@ import org.springframework.stereotype.Repository;
  *   <li>职位计数走 {@code idx_user_status (user_id, lifecycle_status)}（V7），
  *       一次扫描用 {@code SUM(CASE ...)} 取 total/active/closed，避免三次往返；</li>
  *   <li>{@code job_matches} 按 {@code user_id} 过滤（V9 有 {@code idx_user}）；</li>
- *   <li>"最新一次匹配"用 {@code NOT EXISTS(存在更大 id)} 表达，语义等价于
- *       {@code ORDER BY id DESC LIMIT 1}，但能对全部职位一次性计数；</li>
+ *   <li>"最新一次匹配"用窗口函数 {@code ROW_NUMBER() OVER (PARTITION BY job_id
+ *       ORDER BY id DESC)} 取每个职位最新一行，取 {@code rn = 1} 计数——
+ *       一次扫描完成，替代原来的 {@code NOT EXISTS} 相关子查询（配合 V24 覆盖索引）；</li>
  *   <li>{@code applications} 按 {@code (user_id, status)} 过滤（V15 有 {@code idx_user_status}）。</li>
  * </ul>
  *
@@ -37,13 +38,12 @@ public class JdbcDashboardRepository implements DashboardRepository {
     static final String MATCHED_JOB_COUNT_SQL =
             "SELECT COUNT(DISTINCT job_id) FROM job_matches WHERE user_id = ?";
 
-    /** 最新一次匹配判定为 matched 的职位数（不引入分数阈值）。 */
+    /** 最新一次匹配判定为 matched 的职位数：每个 job_id 取 id 最大的一行再判定（不引入分数阈值）。 */
     static final String HIGH_MATCH_JOB_COUNT_SQL =
-            "SELECT COUNT(*) FROM job_matches m "
-                    + "WHERE m.user_id = ? AND m.verdict = 'matched' "
-                    + "AND NOT EXISTS (SELECT 1 FROM job_matches newer "
-                    + "WHERE newer.user_id = m.user_id AND newer.job_id = m.job_id "
-                    + "AND newer.id > m.id)";
+            "SELECT COUNT(*) FROM ("
+                    + "SELECT verdict, ROW_NUMBER() OVER (PARTITION BY job_id ORDER BY id DESC) AS rn "
+                    + "FROM job_matches WHERE user_id = ?"
+                    + ") latest WHERE latest.rn = 1 AND latest.verdict = 'matched'";
 
     /** 匹配记录总数。 */
     static final String MATCH_TOTAL_SQL =

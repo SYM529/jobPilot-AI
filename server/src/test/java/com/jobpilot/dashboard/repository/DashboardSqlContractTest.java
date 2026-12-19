@@ -54,7 +54,9 @@ class DashboardSqlContractTest {
     void highMatchUsesLatestVerdictOnly() {
         assertThat(JdbcDashboardRepository.HIGH_MATCH_JOB_COUNT_SQL)
                 .contains("verdict = 'matched'")
-                .contains("NOT EXISTS")
+                .contains("ROW_NUMBER()")
+                .contains("PARTITION BY job_id")
+                .contains("ORDER BY id DESC")
                 .doesNotContain("score_total");
     }
 
