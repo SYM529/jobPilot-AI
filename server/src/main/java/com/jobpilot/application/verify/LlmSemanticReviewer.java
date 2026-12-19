@@ -14,6 +14,8 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import com.jobpilot.ai.credential.AiCredentialResolver;
+import com.jobpilot.ai.credential.ResolvedCredential;
 import com.jobpilot.application.domain.ApplicationVersion;
 import com.jobpilot.application.domain.GenerationClaimRef;
 import com.jobpilot.claim.service.ClaimService;
@@ -55,11 +57,20 @@ public class LlmSemanticReviewer implements SemanticReviewer {
     /** AI 侧业务码：内部鉴权失败。 */
     private static final int AI_CODE_UNAUTHORIZED_CALLER = 9002;
 
+    /** AI 侧业务码：BYOK 用户密钥被服务商拒绝（E.24-A）。 */
+    private static final int AI_CODE_CREDENTIAL_AUTH_FAILED = 9006;
+
+    /** AI 侧业务码：BYOK 凭据地址非法。 */
+    private static final int AI_CODE_CREDENTIAL_REJECTED = 9007;
+
     private final RestClient restClient;
 
     private final String baseUrl;
 
     private final InternalCallSigner signer;
+
+    /** BYOK 凭据解析器（E.24-A）；未装配时为 null，行为与旧版本一致。 */
+    private final AiCredentialResolver credentialResolver;
 
     private final JsonMapper mapper = JsonMapper.builder()
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -67,9 +78,16 @@ public class LlmSemanticReviewer implements SemanticReviewer {
 
     public LlmSemanticReviewer(
             AiServiceProperties properties, RestClient restClient, InternalCallSigner signer) {
+        this(properties, restClient, signer, null);
+    }
+
+    public LlmSemanticReviewer(
+            AiServiceProperties properties, RestClient restClient, InternalCallSigner signer,
+            AiCredentialResolver credentialResolver) {
         this.baseUrl = trimTrailingSlash(properties.getBaseUrl());
         this.restClient = restClient;
         this.signer = signer;
+        this.credentialResolver = credentialResolver;
     }
 
     @Override
@@ -90,7 +108,8 @@ public class LlmSemanticReviewer implements SemanticReviewer {
         if (facts.isEmpty()) {
             return uncertain("没有可提交语义审查的引用事实；不自动放行");
         }
-        byte[] payload = buildBody(version, facts);
+        ResolvedCredential credential = resolveCredential(userId);
+        byte[] payload = buildBody(version, facts, credential);
         Map<String, String> headers = signer.sign("POST", PATH, payload, userId);
 
         String responseBody;
@@ -133,16 +152,42 @@ public class LlmSemanticReviewer implements SemanticReviewer {
         return facts;
     }
 
+    /**
+     * 解析本次审查应使用的凭据（BYOK）。
+     *
+     * <p>未配置时返回 null，请求体不含 credential，AI 侧按环境（平台）配置走；
+     * 解密失败（KEK 轮换后旧 KID 被删除等）不吞异常也不放行——转为 UNCERTAIN。
+     */
+    private ResolvedCredential resolveCredential(long userId) {
+        if (credentialResolver == null) {
+            return null;
+        }
+        try {
+            return credentialResolver.resolve(userId).orElse(null);
+        } catch (IllegalStateException ex) {
+            log.warn("ai credential decrypt failed; semantic review will not auto-pass");
+            return null;
+        }
+    }
+
     private String mapHttpFailure(RestClientResponseException ex) {
         int status = ex.getStatusCode().value();
         int aiCode = extractErrorCode(ex.getResponseBodyAsString());
-        if (status == 503 && aiCode == AI_CODE_MODEL_NOT_CONFIGURED) {
-            log.warn("semantic review refused: model NOT_CONFIGURED");
-            return "语义审查模型未配置（NOT_CONFIGURED），未自动放行";
-        }
         if (status == 503 && aiCode == AI_CODE_UNAUTHORIZED_CALLER) {
             log.warn("semantic review refused: internal caller unverified");
             return "语义审查服务拒绝内部调用（签名或密钥不一致），未自动放行";
+        }
+        if (status == 503 && aiCode == AI_CODE_MODEL_NOT_CONFIGURED) {
+            log.warn("semantic review refused: model NOT_CONFIGURED");
+            return "语义审查模型未配置（NOT_CONFIGURED）：请检查是否已在「设置 → AI 模型」中添加个人 API Key，未自动放行";
+        }
+        if (aiCode == AI_CODE_CREDENTIAL_AUTH_FAILED) {
+            log.info("semantic review refused: user credential rejected by provider");
+            return "你的模型密钥被服务商拒绝（鉴权失败），请在设置中更新，未自动放行";
+        }
+        if (aiCode == AI_CODE_CREDENTIAL_REJECTED) {
+            log.info("semantic review refused: user credential base url rejected");
+            return "你的模型服务地址不被允许，请在设置中修改，未自动放行";
         }
         log.warn("semantic review failed: status={} code={}", status, aiCode);
         return "语义审查服务异常（HTTP " + status + "），未自动放行";
@@ -212,7 +257,8 @@ public class LlmSemanticReviewer implements SemanticReviewer {
                 List.of(), note);
     }
 
-    private static byte[] buildBody(ApplicationVersion version, List<Fact> facts) {
+    private static byte[] buildBody(
+            ApplicationVersion version, List<Fact> facts, ResolvedCredential credential) {
         StringBuilder json = new StringBuilder("{\"kind\":");
         json.append(quote(version.kind().dbValue()));
         json.append(",\"content\":").append(quote(version.content()));
@@ -226,7 +272,15 @@ public class LlmSemanticReviewer implements SemanticReviewer {
                     .append(",\"claimText\":").append(quote(fact.claimText()))
                     .append('}');
         }
-        return json.append("]}").toString().getBytes(StandardCharsets.UTF_8);
+        json.append(']');
+        if (credential != null) {
+            json.append(",\"credential\":{\"provider\":").append(quote(credential.provider()))
+                    .append(",\"baseUrl\":").append(quote(credential.baseUrl()))
+                    .append(",\"model\":").append(quote(credential.model()))
+                    .append(",\"apiKey\":").append(quote(credential.apiKey()))
+                    .append('}');
+        }
+        return json.append("}").toString().getBytes(StandardCharsets.UTF_8);
     }
 
     /** 从错误响应体提取业务码（只读数值，不回显正文）。 */

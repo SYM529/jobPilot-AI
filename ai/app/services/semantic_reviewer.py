@@ -20,12 +20,12 @@ from __future__ import annotations
 
 import json
 import logging
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from typing import Callable, Sequence
 
 from app.core.config import settings
+from app.schemas.credential import AiCredential
+from app.services import provider_factory
 
 logger = logging.getLogger(__name__)
 
@@ -120,55 +120,27 @@ _SYSTEM_PROMPT = """你是招聘材料一致性审查器。只判断生成正文
 
 
 def _build_openai_compatible_provider() -> ReviewProvider | None:
-    base_url = (settings.semantic_base_url or "").strip().rstrip("/")
-    model = (settings.semantic_model or "").strip()
-    if not base_url or not model:
+    config = provider_factory.config_from_env()
+    if config is None:
         logger.warning("semantic provider incomplete: base_url/model missing; NOT_CONFIGURED")
         return None
-    url = base_url + "/chat/completions"
-    api_key = (
-        settings.semantic_api_key.get_secret_value()
-        if settings.semantic_api_key is not None
-        else ""
-    )
-    timeout = settings.semantic_timeout_seconds
 
     def provider(
         kind: str, content: str, facts: Sequence[tuple[str, str]]
     ) -> SemanticResult:
-        body = {
-            "model": model,
-            "temperature": 0,
-            "max_tokens": settings.semantic_max_output_tokens,
-            "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": _build_user_prompt(kind, content, facts)},
-            ],
-        }
-        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                raw = response.read().decode("utf-8")
-        except urllib.error.HTTPError as error:
-            error.close()
-            raise InvalidReview(f"语义审查 provider 返回 HTTP {error.code}") from None
-        except Exception as error:  # noqa: BLE001 - 统一 fail-closed，不泄露底层细节
-            raise InvalidReview(
-                f"语义审查 provider 调用失败：{type(error).__name__}"
-            ) from None
-
-        try:
-            parsed = json.loads(raw)
-            choices = parsed.get("choices") or []
-            message = choices[0].get("message") if choices else None
-            text = message.get("content") if isinstance(message, dict) else None
-        except (ValueError, AttributeError, IndexError, TypeError):
-            raise InvalidReview("语义审查 provider 响应结构非法") from None
-        if not isinstance(text, str) or not text.strip():
+            text = provider_factory.chat_completions(
+                config,
+                messages=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": _build_user_prompt(kind, content, facts)},
+                ],
+            )
+        except provider_factory.ProviderCallFailed as error:
+            raise InvalidReview(str(error)) from None
+        except provider_factory.ProviderAuthFailed as error:
+            raise InvalidReview(str(error)) from None
+        if not text.strip():
             raise InvalidReview("语义审查 provider 响应缺少内容")
         return _parse_review_json(text)
 
@@ -237,12 +209,39 @@ def _parse_review_json(text: str) -> SemanticResult:
     return SemanticResult(status=status, issues=tuple(issues), note=note)
 
 
-def review(kind: str, content: str, facts: Sequence[tuple[str, str]]) -> SemanticResult:
+def review(
+    kind: str,
+    content: str,
+    facts: Sequence[tuple[str, str]],
+    credential: AiCredential | None = None,
+) -> SemanticResult:
     """审查生成正文与引用事实的一致性。
 
+    :param credential: BYOK 用户凭据（E.24-A）；提供时<b>优先于</b>环境配置，
+        按请求构造 provider，不写全局状态、不留存。
     :raises ModelNotConfigured: 没有已配置的 provider
     :raises InvalidReview: provider 调用失败或输出违反契约（fail-closed）
+    :raises provider_factory.CredentialRejected: 凭据结构/地址非法（路由层 9007）
+    :raises provider_factory.ProviderAuthFailed: 用户密钥被服务商拒绝（路由层 9006）
     """
+    if credential is not None:
+        config = provider_factory.config_from_credential(credential)
+        try:
+            text = provider_factory.chat_completions(
+                config,
+                messages=[
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": _build_user_prompt(kind, content, facts)},
+                ],
+            )
+        except provider_factory.ProviderCallFailed as error:
+            raise InvalidReview(str(error)) from None
+        if not text.strip():
+            raise InvalidReview("语义审查 provider 响应缺少内容")
+        result = _parse_review_json(text)
+        _validate(result)
+        return result
+
     provider = _provider
     if provider is None:
         raise ModelNotConfigured(

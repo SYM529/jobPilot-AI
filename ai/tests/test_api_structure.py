@@ -69,6 +69,8 @@ class RouteStructureTest(unittest.TestCase):
                 "/api/v1/generation/materials",
                 # T6：语义审查（只返回审查结论；模型 NOT_CONFIGURED）
                 "/api/v1/verification/semantic",
+                # E.24-A：BYOK 模型连接测试（只返回类别化结论；需内部 HMAC）
+                "/api/v1/providers/test",
             },
             documented,
         )

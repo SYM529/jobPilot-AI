@@ -10,6 +10,7 @@ from app.api.routes import (
     health,
     matches,
     meta,
+    providers,
     resume_facts,
     verification,
 )
@@ -22,3 +23,4 @@ api_router.include_router(matches.router)
 api_router.include_router(resume_facts.router)
 api_router.include_router(generation.router)
 api_router.include_router(verification.router)
+api_router.include_router(providers.router)

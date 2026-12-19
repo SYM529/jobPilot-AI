@@ -62,5 +62,8 @@ class Settings(BaseSettings):
     #: 输出 token 上限（审查结论是短 JSON，不需要很大）。
     semantic_max_output_tokens: int = Field(default=1200, ge=64, le=4096)
 
+    #: BYOK（E.24-A）：是否允许 http 基地址（仅本地开发；生产必须 false）。
+    credential_allow_http: bool = False
+
 
 settings = Settings()

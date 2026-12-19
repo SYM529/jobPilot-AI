@@ -14,6 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.credential import AiCredential
 from app.schemas.generation import MaterialKind
 
 
@@ -43,6 +44,8 @@ class SemanticReviewRequest(_CamelModel):
     facts: list[SemanticFact] = Field(
         min_length=1, max_length=200, description="正文引用的事实原文（至少一条）"
     )
+    #: BYOK 用户凭据（E.24-A）；缺省时回落环境（平台）配置，行为与旧版本一致。
+    credential: AiCredential | None = None
 
 
 class SemanticIssue(_CamelModel):

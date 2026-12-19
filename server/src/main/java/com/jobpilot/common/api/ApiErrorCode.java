@@ -400,7 +400,37 @@ public enum ApiErrorCode {
      */
     GENERATION_MODEL_NOT_CONFIGURED(50302,
             "生成模型未配置（NOT_CONFIGURED）：请改用本地模板生成或完成模型接入后重试",
-            HttpStatus.SERVICE_UNAVAILABLE);
+            HttpStatus.SERVICE_UNAVAILABLE),
+
+    /** 未配置个人模型密钥（BYOK，E.24-A）。422xx / 12
+     *
+     * <p>用 422 而非 503：请求合法、服务也正常，只是缺少用户侧前置条件
+     * （与 {@link #NO_ADMISSIBLE_FACTS} 同一家族）。前端据此引导"去配置"，
+     * 而不是提示"服务不可用"。
+     */
+    AI_CREDENTIAL_NOT_CONFIGURED(42212,
+            "尚未配置个人模型密钥，请先在设置中添加你的模型 API Key",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 个人模型密钥无效（provider 返回 401/403）。422xx / 13 */
+    AI_CREDENTIAL_INVALID(42213,
+            "模型密钥无效或没有访问权限，请检查后在设置中更新",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 模型服务地址不被允许（非 https / 非公网 / 非白名单）。422xx / 14 */
+    AI_CREDENTIAL_BASE_URL_REJECTED(42214,
+            "模型服务地址不被允许：仅支持公网 HTTPS 地址",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 模型连接测试失败。422xx / 15 */
+    AI_CREDENTIAL_TEST_FAILED(42215,
+            "模型连接测试失败，请检查服务地址、密钥与模型名",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /** 模型连接测试过于频繁。429xx / 02 */
+    AI_CREDENTIAL_TEST_RATE_LIMITED(42902,
+            "连接测试过于频繁，请稍后再试",
+            HttpStatus.TOO_MANY_REQUESTS);
 
     private final int code;
 
