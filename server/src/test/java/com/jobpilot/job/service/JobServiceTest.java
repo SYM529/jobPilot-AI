@@ -106,16 +106,34 @@ class JobServiceTest {
     }
 
     @Test
-    @DisplayName("新增：同用户同公司/职位/地点 → 409 40904（去重）")
+    @DisplayName("新增：同用户同公司/职位/地点/JD摘要 → 409 40904（去重键含 jd_text_hash）")
     void create_duplicate_is409() {
         service.create(OWNER, command("后端工程师", "某公司", "JD"));
 
-        assertThatThrownBy(() -> service.create(OWNER, command("后端工程师", "某公司", "另一份 JD")))
+        // 去重键 = company_normalized | title_normalized | location_normalized | jd_text_hash。
+        // 完全相同（含 JD 文本）才判重复 → 409。
+        assertThatThrownBy(() -> service.create(OWNER, command("后端工程师", "某公司", "JD")))
                 .isInstanceOf(BusinessException.class)
                 .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
                         .isEqualTo(ApiErrorCode.JOB_ALREADY_EXISTS));
+    }
 
-        // 另一个用户可添加同一职位（去重按 user_id 维度）
+    @Test
+    @DisplayName("新增：同一岗位的不同 JD 版本视为不同条目，允许各自保存（去重含 jd_text_hash）")
+    void create_differentJdVersion_allowed() {
+        service.create(OWNER, command("后端工程师", "某公司", "JD 第一版"));
+
+        // 仅 JD 不同 → 摘要不同 → 不构成重复，正常创建
+        JobService.JobDetail second = service.create(
+                OWNER, command("后端工程师", "某公司", "JD 第二版"));
+        assertThat(second.job().jdText()).isEqualTo("JD 第二版");
+        assertThat(jobs.size()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("新增：另一用户可添加完全相同的职位（去重按 user_id 维度）")
+    void create_sameJobDifferentUser_allowed() {
+        service.create(OWNER, command("后端工程师", "某公司", "JD"));
         service.create(8L, command("后端工程师", "某公司", "JD"));
         assertThat(jobs.size()).isEqualTo(2);
     }

@@ -13,11 +13,13 @@ import java.util.Locale;
  * "长度/算法未定"（ddl-spec §3.9 L401 → Q-12 待决），但列是 {@code NOT NULL}
  * 且参与 {@code UNIQUE(user_id, dedupe_key)}。本类给出<b>最小、可解释</b>的实现：
  *
- * <pre>dedupe_key = sha256_hex( company_normalized | '\u0001' | title_normalized | '\u0001' | location_normalized )</pre>
+ * <pre>dedupe_key = sha256_hex( company_normalized | '\u0001' | title_normalized | '\u0001' | location_normalized | '\u0001' | jd_text_hash )</pre>
  *
  * <p>归一：{@link Locale#ROOT} 小写、连续空白折叠为单空格、去首尾。
- * 空的可空字段（如 location）以空串参与。含义：同一用户的"同公司 + 同职位名 + 同地点"
- * 视为同一条岗位（去重）。这一选择不引入额外业务字段，也不改变 DDL；
+ * 空的可空字段（如 location）以空串参与；JD 摘要为空时以空串参与。含义：同一用户的
+ * "同公司 + 同职位名 + 同地点 + 同 JD 摘要"视为同一条岗位（去重）。同一岗位的
+ * <b>不同 JD 版本</b>（如不同招聘批次 / 描述更新）视为不同条目，允许各自保存。
+ * 这一选择不引入额外业务字段，也不改变 DDL；
  * 已登记为 Q-12 候选算法，裁决后可替换实现而不影响表结构。
  */
 public final class JobDeduplication {
@@ -46,12 +48,14 @@ public final class JobDeduplication {
      * @param company  公司名（必填）
      * @param title    职位名（必填）
      * @param location 地点（可空）
+     * @param jdText   原始职位描述（必填；以其 SHA-256 摘要参与去重）
      * @return 64 位小写十六进制 SHA-256
      */
-    public static String dedupeKey(String company, String title, String location) {
+    public static String dedupeKey(String company, String title, String location, String jdText) {
         String material = normalizeCompany(company) + SEPARATOR
                 + normalize(title) + SEPARATOR
-                + normalize(location);
+                + normalize(location) + SEPARATOR
+                + (jdText == null ? "" : jdTextHash(jdText));
         return sha256Hex(material.getBytes(StandardCharsets.UTF_8));
     }
 

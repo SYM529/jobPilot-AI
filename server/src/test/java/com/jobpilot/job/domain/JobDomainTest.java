@@ -68,18 +68,20 @@ class JobDomainTest {
     }
 
     @Test
-    @DisplayName("去重键：首尾空白与大小写归一后稳定；地点不同则不同；公司/职位不同则不同")
+    @DisplayName("去重键：首尾空白与大小写归一后稳定；地点/JD 不同则不同；公司/职位不同则不同")
     void dedupeKey() {
-        String base = JobDeduplication.dedupeKey("某公司", "后端工程师", "重庆");
+        String base = JobDeduplication.dedupeKey("某公司", "后端工程师", "重庆", "JD 内容");
         // 首尾空白 + 大小写（ASCII）归一后应一致；内部空白折叠为单空格，但不删除
-        String variant = JobDeduplication.dedupeKey("  某公司  ", " Backend Engineer ", " 重庆 ");
-        String baseAscii = JobDeduplication.dedupeKey("某公司", "Backend Engineer", "重庆");
+        String variant = JobDeduplication.dedupeKey("  某公司  ", " Backend Engineer ", " 重庆 ", "JD 内容");
+        String baseAscii = JobDeduplication.dedupeKey("某公司", "Backend Engineer", "重庆", "JD 内容");
         assertThat(base).hasSize(64).matches("[0-9a-f]{64}");
         assertThat(variant).isEqualTo(baseAscii);
 
-        assertThat(JobDeduplication.dedupeKey("某公司", "后端工程师", "成都")).isNotEqualTo(base);
-        assertThat(JobDeduplication.dedupeKey("另一公司", "后端工程师", "重庆")).isNotEqualTo(base);
-        assertThat(JobDeduplication.dedupeKey("某公司", "前端工程师", "重庆")).isNotEqualTo(base);
+        assertThat(JobDeduplication.dedupeKey("某公司", "后端工程师", "成都", "JD 内容")).isNotEqualTo(base);
+        assertThat(JobDeduplication.dedupeKey("另一公司", "后端工程师", "重庆", "JD 内容")).isNotEqualTo(base);
+        assertThat(JobDeduplication.dedupeKey("某公司", "前端工程师", "重庆", "JD 内容")).isNotEqualTo(base);
+        // 同名同公司同地点、但 JD 不同 → 不同去重键（允许保存新的招聘批次/描述）
+        assertThat(JobDeduplication.dedupeKey("某公司", "后端工程师", "重庆", "JD 内容·改")).isNotEqualTo(base);
     }
 
     @Test
