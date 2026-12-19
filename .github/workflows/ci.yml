@@ -112,6 +112,11 @@ jobs:
         working-directory: web
         run: npm test
 
+      # P2-5：组件级单测（Vitest + jsdom + Element Plus，无需浏览器/后端）
+      - name: Run frontend component unit tests
+        working-directory: web
+        run: npm run test:unit
+
   docker:
     name: docker images and compose config
     runs-on: ubuntu-latest
