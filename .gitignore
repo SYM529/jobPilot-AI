@@ -91,6 +91,13 @@ data/local/
 *.sqlite
 *.sqlite3
 *.db
+# Playwright E2E 产物（P2-1）
+web/test-results/
+web/playwright-report/
+web/blob-report/
+
+# ---------- 本地自签证书（Nginx HTTPS 开发用，不入库） ----------
+nginx/certs/
 
 # ---------- Docker 本地覆盖 ----------
 docker-compose.override.yml
