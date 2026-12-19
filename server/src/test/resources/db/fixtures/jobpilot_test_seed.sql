@@ -10,9 +10,23 @@
 --        在全新迁移出来的空库上，这些外键父行不存在，14 个用例会全部因
 --        fk_claims_user / fk_matches_job 等外键失败——那是缺夹具，不是代码缺陷。
 --
--- 【幂等】全部用 INSERT ... ON DUPLICATE KEY UPDATE id = id：重复执行不修改已有行。
+-- 【幂等】重复执行不修改已有行（先清理固定 id 与夹具用户的冲突行，再重新插入）。
+-- 【全新库兼容】CI / 全新迁移的 jobpilot_test 上，其他测试会以自增 id 先占用
+--         resume id=1 等固定 id；此时 `ON DUPLICATE KEY UPDATE id=id` 会变成空操作，
+--         (user_id=7, resume_id=1) 不存在 → fk_versions_resume 外键失败。
+--         因此这里在关闭外键检查的会话内先清掉冲突行（仅测试库夹具，不影响业务库）。
 -- 【不影响主库】本文件不被任何生产代码引用，只由两个测试类的 @BeforeAll 加载。
 -- =============================================================================
+
+SET FOREIGN_KEY_CHECKS = 0;
+DELETE FROM job_matches WHERE user_id IN (7, 8) OR job_id IN (5, 6);
+DELETE FROM claim_evidence WHERE user_id IN (7, 8);
+DELETE FROM claims WHERE user_id IN (7, 8);
+DELETE FROM resume_versions WHERE user_id IN (7, 8) OR id IN (11, 12, 13) OR resume_id IN (1, 42);
+DELETE FROM resumes WHERE user_id IN (7, 8) OR id IN (1, 42);
+DELETE FROM jobs WHERE user_id IN (7, 8) OR id IN (5, 6);
+DELETE FROM users WHERE id IN (7, 8);
+SET FOREIGN_KEY_CHECKS = 1;
 
 -- 用户：7 为被测主体，8 为"他人"（跨用户不可见断言用）
 INSERT INTO users (id, email, password_hash, display_name, status, created_at) VALUES
