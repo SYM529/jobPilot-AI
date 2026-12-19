@@ -95,4 +95,17 @@ public final class JobDtos {
             return new JdExtraction(result.text(), result.fileType());
         }
     }
+
+    /** JD 链接导入请求（只接受 http/https；服务端抓取并提取正文文本）。 */
+    public record JdUrlRequest(String url) {
+    }
+
+    /** JD 链接导入结果（只返回文本与来源；不创建职位、不保存原网页）。 */
+    public record JdUrlImport(String text, String sourceUrl, boolean truncated) {
+
+        public static JdUrlImport from(
+                com.jobpilot.job.service.JdUrlImportService.ImportedText result) {
+            return new JdUrlImport(result.text(), result.sourceUrl(), result.truncated());
+        }
+    }
 }

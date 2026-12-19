@@ -23,6 +23,7 @@ import com.jobpilot.common.exception.BusinessException;
 import com.jobpilot.common.web.RequestIdFilter;
 import com.jobpilot.job.domain.JobLifecycleStatus;
 import com.jobpilot.job.service.JdExtractionService;
+import com.jobpilot.job.service.JdUrlImportService;
 import com.jobpilot.job.service.JobService;
 import com.jobpilot.user.service.CurrentUserProvider;
 
@@ -53,14 +54,18 @@ public class JobController {
 
     private final JdExtractionService jdExtractionService;
 
+    private final JdUrlImportService jdUrlImportService;
+
     private final CurrentUserProvider currentUserProvider;
 
     public JobController(
             JobService jobService,
             JdExtractionService jdExtractionService,
+            JdUrlImportService jdUrlImportService,
             CurrentUserProvider currentUserProvider) {
         this.jobService = jobService;
         this.jdExtractionService = jdExtractionService;
+        this.jdUrlImportService = jdUrlImportService;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -92,6 +97,16 @@ public class JobController {
         }
         JobDtos.JdExtraction result = JobDtos.JdExtraction.from(
                 jdExtractionService.extract(userId, file.getOriginalFilename(), content));
+        return ApiResponse.ok(result, RequestIdFilter.currentRequestId(httpRequest));
+    }
+
+    /** 从网页链接导入 JD 文本（只提取，不创建职位；SSRF 防护见 JdUrlImportService）。 */
+    @PostMapping("/jd-from-url")
+    public ApiResponse<JobDtos.JdUrlImport> importJdFromUrl(
+            @RequestBody JobDtos.JdUrlRequest request, HttpServletRequest httpRequest) {
+        long userId = currentUserProvider.requireCurrentUserId();
+        JobDtos.JdUrlImport result = JobDtos.JdUrlImport.from(
+                jdUrlImportService.importFrom(request == null ? null : request.url()));
         return ApiResponse.ok(result, RequestIdFilter.currentRequestId(httpRequest));
     }
 

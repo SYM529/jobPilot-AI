@@ -25,6 +25,7 @@ import jakarta.servlet.http.HttpServletRequest;
  *   <li>{@code GET/PUT /api/v1/users/me/profile}（E-1/E-2，E.2-D2，access token）；</li>
  *   <li>{@code /api/v1/resumes/**}（E.3-A 简历上传/查询/编辑，全部需要 access token）。</li>
  *   <li>{@code /api/v1/jobs**}（E.3-B 职位管理，全部需要 access token）。</li>
+ *   <li>{@code /api/v1/job-source/**}（P1-6 公开职位源搜索/导入，全部需要 access token）。</li>
  *   <li>{@code /api/v1/matches**}（E.4-A 匹配，全部需要 access token）。</li>
  *   <li>{@code /api/v1/claims**}（E.4-D 事实层：列表/详情/提交/确认/拒绝，全部需要 access token）。</li>
  *   <li>{@code DELETE /api/v1/auth/sessions}（A-5，access token）。
@@ -80,6 +81,10 @@ public class AuthenticationRequiredInterceptor
         }
         // E.3-B：职位模块全部端点受保护（无公开子路径）
         if (path.equals("/api/v1/jobs") || path.startsWith("/api/v1/jobs/")) {
+            return true;
+        }
+        // P1-6：公开职位源搜索/导入全部端点受保护（只读外部列表也不匿名开放）
+        if (path.equals("/api/v1/job-source") || path.startsWith("/api/v1/job-source/")) {
             return true;
         }
         // E.4-A：匹配模块全部端点受保护（无公开子路径）
