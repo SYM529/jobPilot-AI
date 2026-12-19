@@ -239,7 +239,7 @@ $env:E2E_NO_BUILD="1"; npm run test:e2e # 复用已有 dist，跳过构建
 cd web; npm run test:unit
 ```
 
-- 测试位于 `src/views/__tests__/`（共 4 文件 36 项）：`LoginView.spec.ts`（7 项：必填/邮箱格式/缺密码校验、401/503 文案分类、redirect 跳转、提交中禁用态、去注册）；`JobsView.source.spec.ts`（6 项：RemoteOK 面板渲染与空关键词禁用、搜索并渲染候选/粗排分/命中词/声明、空结果、搜索失败降级、导入成功并刷新列表、重复导入 409）；`ApplicationsView.spec.ts`（10 项：未登录跳转、申请列表/材料版本/审批/投递记录与跟进复盘渲染、跟进与材料维度加载失败降级、职位名回退、空态与列表失败、`?createJobId=` 幂等跳转与失败、`/materials` 标题、刷新重拉）；`ApplicationDetailView.spec.ts`（13 项：未登录/非法 id/404、加载成功与当前版本指针/审批/引用/时间线、指针失败降级、无匹配禁用 JD 优化、生成草稿与版本上限、按 JD 优化、保存编辑（空白/成功/上限保留输入）、导出成功与失败、面试准备成功与 404、手动报告进展（撤回二次确认/取消/失败）、版本审查抽屉（对比/追溯/证据定位成功与失败））。
+- 测试位于 `src/views/__tests__/` 与 `src/components/__tests__/`（共 5 文件 47 项）：`LoginView.spec.ts`（7 项：必填/邮箱格式/缺密码校验、401/503 文案分类、redirect 跳转、提交中禁用态、去注册）；`JobsView.source.spec.ts`（6 项：RemoteOK 面板渲染与空关键词禁用、搜索并渲染候选/粗排分/命中词/声明、空结果、搜索失败降级、导入成功并刷新列表、重复导入 409）；`ApplicationsView.spec.ts`（10 项：未登录跳转、申请列表/材料版本/审批/投递记录与跟进复盘渲染、跟进与材料维度加载失败降级、职位名回退、空态与列表失败、`?createJobId=` 幂等跳转与失败、`/materials` 标题、刷新重拉）；`ApplicationDetailView.spec.ts`（13 项：未登录/非法 id/404、加载成功与当前版本指针/审批/引用/时间线、指针失败降级、无匹配禁用 JD 优化、生成草稿与版本上限、按 JD 优化、保存编辑（空白/成功/上限保留输入）、导出成功与失败、面试准备成功与 404、手动报告进展（撤回二次确认/取消/失败）、版本审查抽屉（对比/追溯/证据定位成功与失败））；`ApprovalPanel.spec.ts`（11 项：当前版本指针判定与不回退最大 versionNo、有效批准禁用/被取代提示/可授权列、空态、批准成功与失败映射（无乐观更新、emit changed、防重复点击）、内存模式未持久化警告、撤销成功与失败、加载失败不伪装空态、刷新失败保留列表、审计弹窗成功/空态/失败、无「消费审批」入口）。
 - 依赖（API 模块/router/auth store）全部替身化、不打网络；已纳入 CI web job 与 `verify.py`。
 
 CI（`.github/workflows/ci.yml`）包含 4 个 job：后端（真实 MySQL 服务容器跑全量测试）、AI（unittest）、前端（typecheck + build + `npm test` 静态回归）、Docker（构建镜像并校验 compose 配置）。
@@ -320,7 +320,7 @@ python scripts/loadtest.py --endpoint /api/v1/ready --requests 40 --concurrency 
 - 不做自动投递、不自动发消息；这是产品边界，不是待补功能。
 - 登录失败限流默认 `memory`（单实例内存，重启清零）；Compose 设为 `jdbc`（`login_attempts` 表，V25）实现多实例共享计数——滑动窗口的 `isBlocked` 与 `recordFailure` 为两条独立语句，极端并发在途请求可能略超阈值（不会漏拦持续尝试）；网关层 Nginx `limit_req` 仍建议作为纵深防御。
 - AI 服务的 nonce 防重放存储在进程内存，多实例之间不共享。
-- 前端已有组件级单测（`npm run test:unit`，Vitest，4 个视图 36 项，已纳入 CI）与 Playwright E2E（`npm run test:e2e`，9 条只读链路，依赖运行中的后端与测试账号，未纳入 CI）；生成/审批/导出等写链路前端侧已由组件单测覆盖（mock API），真实前后端联调仍以手工 + 只读 E2E 为主。
+- 前端已有组件级单测（`npm run test:unit`，Vitest，5 文件 47 项，含 `ApprovalPanel`，已纳入 CI）与 Playwright E2E（`npm run test:e2e`，9 条只读链路，依赖运行中的后端与测试账号，未纳入 CI）；生成/审批/导出等写链路前端侧已由组件单测覆盖（mock API），真实前后端联调仍以手工 + 只读 E2E 为主。
 - 生产数据库 TLS 已在本地 Docker 环境验证（`scripts/verify_prod_tls.py`），Nginx HTTPS 仍为自签证书；真实域名证书、备份恢复演练与生产容量压测仍未做（`scripts/loadtest.py` 仅本机单实例基线）。
 - JD 链接导入只抓取服务端直连可访问的公开网页（不执行 JS，脚本渲染页可能无文本）；受 SSRF 防护限制不能访问内网/本机地址。
 - 面试准备与跟进提醒均为确定性规则派生（不调用大模型、不主动外发通知）；面试准备需该职位已有匹配报告。
