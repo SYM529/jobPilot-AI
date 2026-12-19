@@ -1,5 +1,13 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { expect, type Page } from '@playwright/test'
 import { requireCredentials } from './env'
+
+const E2E_DIR = path.dirname(fileURLToPath(import.meta.url))
+const AI_VENV_PYTHON = path.resolve(E2E_DIR, '..', '..', 'ai', '.venv', 'Scripts', 'python.exe')
+const AI_VENV_PYTHON_POSIX = path.resolve(E2E_DIR, '..', '..', 'ai', '.venv', 'bin', 'python')
 
 /**
  * 收集页面未捕获异常（pageerror），用例结束时断言为空——
@@ -41,4 +49,48 @@ export async function openFirstApplication(page: Page): Promise<string> {
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * 读取当前版本抽屉里的完整正文（服务端落库原文），作为导出文件内容断言的预期值。
+ * 从「材料正文（完整）」下的 <pre> 取文本，避免从编辑框取（编辑框可能被用户改动）。
+ */
+export async function readCurrentVersionContent(page: Page): Promise<string> {
+  const drawer = page.locator('.el-drawer').filter({ hasText: '材料正文（完整）' })
+  await expect(drawer).toBeVisible()
+  const text = await drawer.locator('.content-block').first().innerText()
+  expect(text.trim().length).toBeGreaterThan(0)
+  return text
+}
+
+/**
+ * 用 ai 虚拟环境的 Python（pypdf 依赖）从下载文件提取纯文本。
+ * 环境里 python 不可用时给出明确提示，不静默跳过语义断言。
+ */
+export function extractExportText(downloadPath: string, format: 'docx' | 'pdf'): string {
+  const python = process.env.E2E_PYTHON ?? (existsSync(AI_VENV_PYTHON)
+    ? AI_VENV_PYTHON
+    : AI_VENV_PYTHON_POSIX)
+  const script = path.join(E2E_DIR, 'export-text.py')
+  try {
+    return execFileSync(python, [script, downloadPath, format], {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024
+    })
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(
+      `导出文件文本提取失败（需要 ai/.venv 的 python + pypdf，或设置 E2E_PYTHON）：${detail}`
+    )
+  }
+}
+
+/** 规范比对文本：去掉所有空白，规避 PDF 折行与 DOCX 段落换行的差异。 */
+export function normalizeForCompare(text: string): string {
+  return text.replace(/\s+/g, '')
+}
+
+/** 从下载事件读取字节（保留 await download.path() 的正确用法）。 */
+export function readDownloadBytes(downloadPath: string): Buffer {
+  return readFileSync(downloadPath)
 }
