@@ -92,7 +92,7 @@ class AuthUnconfiguredHttpTest {
         @Bean
         public com.jobpilot.auth.login.LoginAttemptLimiter loginAttemptLimiter() {
             // 认证未装配时请求在限流前即 503，这里只需满足控制器依赖
-            return new com.jobpilot.auth.login.LoginAttemptLimiter();
+            return new com.jobpilot.auth.login.InMemoryLoginAttemptLimiter();
         }
 
         @Bean
@@ -101,6 +101,12 @@ class AuthUnconfiguredHttpTest {
             return new JdExtractionService(
                     new ResumeUploadValidator(new ResumeProperties()),
                     new DisabledResumeTextExtractor());
+        }
+
+        @Bean
+        public com.jobpilot.job.service.JdUrlImportService jdUrlImportService() {
+            // 本类只验证认证未配置时的 503；链接导入不会被调用，满足控制器依赖即可。
+            return new com.jobpilot.job.service.JdUrlImportService();
         }
 
         @Bean

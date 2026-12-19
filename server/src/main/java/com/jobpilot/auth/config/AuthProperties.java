@@ -1,6 +1,7 @@
 package com.jobpilot.auth.config;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -35,6 +36,10 @@ public class AuthProperties {
 
     private final Rotation rotation = new Rotation();
 
+    private final ClientIp clientIp = new ClientIp();
+
+    private final LoginLimiter loginLimiter = new LoginLimiter();
+
     public Jwt getJwt() {
         return jwt;
     }
@@ -45,6 +50,53 @@ public class AuthProperties {
 
     public Rotation getRotation() {
         return rotation;
+    }
+
+    public ClientIp getClientIp() {
+        return clientIp;
+    }
+
+    public LoginLimiter getLoginLimiter() {
+        return loginLimiter;
+    }
+
+    /**
+     * 登录失败限流存储（P2-4）：{@code memory}（默认，单实例内存）| {@code jdbc}（MySQL 共享，多实例一致）。
+     *
+     * <p>实际 Bean 选择由 {@code AuthConfiguration} 的 {@code @ConditionalOnProperty}
+     * 读取同一属性完成；这里保留绑定便于配置校验与可读性。
+     */
+    public static class LoginLimiter {
+
+        private String mode = "memory";
+
+        public String getMode() {
+            return mode;
+        }
+
+        public void setMode(String mode) {
+            this.mode = mode;
+        }
+    }
+
+    /**
+     * 客户端 IP 解析配置（P1 加固）：登录限流的可信代理 CIDR。
+     *
+     * <p>默认仅回环（本机直连开发）；Docker 部署须在 compose 显式填入
+     * Nginx 所在网段，否则经代理的请求会按容器 IP 聚合，限流粒度退化。
+     */
+    public static class ClientIp {
+
+        /** 仅当 socket 对端命中这些 CIDR 时才采信 X-Real-IP；默认仅回环。 */
+        private List<String> trustedProxies = List.of("127.0.0.1/32", "::1/128");
+
+        public List<String> getTrustedProxies() {
+            return trustedProxies;
+        }
+
+        public void setTrustedProxies(List<String> trustedProxies) {
+            this.trustedProxies = trustedProxies;
+        }
     }
 
     /**

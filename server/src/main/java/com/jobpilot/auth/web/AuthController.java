@@ -63,6 +63,8 @@ public class AuthController {
 
     private final LoginAttemptLimiter loginAttemptLimiter;
 
+    private final ClientIpResolver clientIpResolver;
+
     private final boolean secureCookie;
 
     public AuthController(
@@ -73,6 +75,7 @@ public class AuthController {
         this.authServiceProvider = authServiceProvider;
         this.currentUserProvider = currentUserProvider;
         this.loginAttemptLimiter = loginAttemptLimiter;
+        this.clientIpResolver = new ClientIpResolver(authProperties.getClientIp().getTrustedProxies());
         this.secureCookie = authProperties.getCookie().isSecure();
     }
 
@@ -98,7 +101,8 @@ public class AuthController {
 
         // 应用层滑动窗口：只按失败计数，成功登录清零；达到上限直接 429
         String limiterKey = LoginAttemptLimiter.key(
-                Emails.normalize(request.email()), clientIp(httpRequest));
+                Emails.normalize(request.email()),
+                clientIpResolver.resolve(httpRequest.getRemoteAddr(), httpRequest.getHeader("X-Real-IP")));
         if (loginAttemptLimiter.isBlocked(limiterKey)) {
             throw new BusinessException(ApiErrorCode.TOO_MANY_LOGIN_ATTEMPTS, null);
         }
@@ -167,15 +171,4 @@ public class AuthController {
         return ResponseEntity.ok(ApiResponse.ok(RequestIdFilter.currentRequestId(httpRequest)));
     }
 
-    /**
-     * 客户端 IP：Nginx 会把真实来源写入 {@code X-Real-IP}（并覆盖客户端伪造的同名头）；
-     * 直连（本地开发/测试）时回退到 socket 地址。
-     */
-    private static String clientIp(HttpServletRequest request) {
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank()) {
-            return realIp;
-        }
-        return request.getRemoteAddr();
-    }
 }

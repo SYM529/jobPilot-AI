@@ -11,6 +11,9 @@ import com.jobpilot.auth.AuthTestFixtures;
 import com.jobpilot.auth.identity.SecurityContextCurrentUserProvider;
 import com.jobpilot.auth.identity.UnauthenticatedException;
 import com.jobpilot.auth.login.AuthService;
+import com.jobpilot.auth.login.InMemoryLoginAttemptLimiter;
+import com.jobpilot.auth.login.JdbcLoginAttemptLimiter;
+import com.jobpilot.auth.login.LoginAttemptLimiter;
 import com.jobpilot.auth.password.PasswordHasher;
 import com.jobpilot.auth.session.InMemorySessionRepository;
 import com.jobpilot.auth.session.SessionRepository;
@@ -125,6 +128,29 @@ class AuthConfigurationTest {
                         "app.auth.jwt.primary-kid=k2",
                         "app.auth.jwt.keys.k1=" + validSecret())
                 .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    @DisplayName("限流器实现按 app.auth.login-limiter.mode 选择：默认内存，jdbc → JDBC 共享")
+    void loginAttemptLimiterImplementationSelectedByMode() {
+        runner.withBean(UserRepository.class, InMemoryUserRepository::new)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(LoginAttemptLimiter.class);
+                    assertThat(context.getBean(LoginAttemptLimiter.class))
+                            .isInstanceOf(InMemoryLoginAttemptLimiter.class);
+                });
+
+        runner.withBean(UserRepository.class, InMemoryUserRepository::new)
+                .withBean(org.springframework.jdbc.core.JdbcTemplate.class,
+                        () -> org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class))
+                .withPropertyValues("app.auth.login-limiter.mode=jdbc")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(LoginAttemptLimiter.class);
+                    assertThat(context.getBean(LoginAttemptLimiter.class))
+                            .isInstanceOf(JdbcLoginAttemptLimiter.class);
+                });
     }
 
     @Test

@@ -7,9 +7,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.jobpilot.auth.identity.SecurityContextCurrentUserProvider;
 import com.jobpilot.auth.login.AuthService;
+import com.jobpilot.auth.login.InMemoryLoginAttemptLimiter;
+import com.jobpilot.auth.login.JdbcLoginAttemptLimiter;
+import com.jobpilot.auth.login.LoginAttemptLimiter;
 import com.jobpilot.auth.password.Argon2PasswordHasher;
 import com.jobpilot.auth.password.PasswordHasher;
 import com.jobpilot.auth.session.SessionService;
@@ -75,12 +79,27 @@ public class AuthConfiguration {
     }
 
     /**
-     * 登录失败限流器（E.2-C2-b 加固）。无条件注册：即使认证未装配，
-     * 端点仍以 503 拒绝，限流器不会成为额外依赖。
+     * 登录失败限流器（E.2-C2-b 加固 / P2-4 多实例共享）。
+     *
+     * <p>按 {@code app.auth.login-limiter.mode} 选择存储：
+     * <ul>
+     *   <li>{@code memory}（默认）：单实例内存，离线测试/本地开发不依赖数据库；</li>
+     *   <li>{@code jdbc}：MySQL {@code login_attempts} 表（V25），多实例共享同一份计数。</li>
+     * </ul>
+     * 无条件可用：即使认证未装配，控制器仍需注入本 Bean（随后以 503 拒绝）。
      */
     @Bean
-    public com.jobpilot.auth.login.LoginAttemptLimiter loginAttemptLimiter() {
-        return new com.jobpilot.auth.login.LoginAttemptLimiter();
+    @ConditionalOnProperty(prefix = "app.auth.login-limiter", name = "mode",
+            havingValue = "memory", matchIfMissing = true)
+    public LoginAttemptLimiter inMemoryLoginAttemptLimiter() {
+        return new InMemoryLoginAttemptLimiter();
+    }
+
+    /** 多实例共享限流（{@code mode=jdbc}）：失败计数落 MySQL，所有实例一致。 */
+    @Bean
+    @ConditionalOnProperty(prefix = "app.auth.login-limiter", name = "mode", havingValue = "jdbc")
+    public LoginAttemptLimiter jdbcLoginAttemptLimiter(JdbcTemplate jdbcTemplate) {
+        return new JdbcLoginAttemptLimiter(jdbcTemplate);
     }
 
     /**

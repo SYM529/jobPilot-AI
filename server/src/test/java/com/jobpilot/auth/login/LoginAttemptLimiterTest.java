@@ -41,7 +41,7 @@ class LoginAttemptLimiterTest {
     private final MutableClock clock = new MutableClock();
 
     private final LoginAttemptLimiter limiter =
-            new LoginAttemptLimiter(3, Duration.ofMinutes(5), clock);
+            new InMemoryLoginAttemptLimiter(3, Duration.ofMinutes(5), clock);
 
     private final String key = LoginAttemptLimiter.key("user@example.com", "10.0.0.1");
 
