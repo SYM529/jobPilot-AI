@@ -94,11 +94,98 @@ function verdictTagType(value: string | null | undefined): 'success' | 'warning'
   return VERDICT_TAG_TYPES[value] ?? 'info'
 }
 
+/** 职位生命周期状态中文标签（与职位管理页口径一致）。 */
+const JOB_STATUS_LABELS: Record<string, string> = {
+  active: '进行中',
+  closed: '已关闭',
+  unknown: '未知'
+}
+
+const JOB_STATUS_TAG_TYPES: Record<string, 'success' | 'info' | 'warning'> = {
+  active: 'success',
+  closed: 'info',
+  unknown: 'warning'
+}
+
+/** 字段来源里的英文字段名 → 中文列名。 */
+const PROVENANCE_FIELD_LABELS: Record<string, string> = {
+  title: '职位名称',
+  company: '公司',
+  location: '工作地点',
+  salary_text: '薪资',
+  jd_text: '职位描述',
+  source_platform: '来源平台',
+  source_url: '原始链接',
+  lifecycle_status: '状态'
+}
+
+/** 来源类型中文标签（与职位管理页口径一致：user_edit → 用户输入）。 */
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  user_edit: '用户输入',
+  platform: '平台',
+  ai_inferred: 'AI 推断'
+}
+
+function jobStatusLabel(value: string | null | undefined): string {
+  if (!value) return '—'
+  return JOB_STATUS_LABELS[value] ?? value
+}
+
+function jobStatusTagType(value: string | null | undefined): 'success' | 'info' | 'warning' {
+  if (!value) return 'info'
+  return JOB_STATUS_TAG_TYPES[value] ?? 'info'
+}
+
+function fieldLabel(field: string | null | undefined): string {
+  if (!field) return '—'
+  return PROVENANCE_FIELD_LABELS[field] ?? field
+}
+
+function sourceTypeLabel(sourceType: string | null | undefined): string {
+  if (!sourceType) return '—'
+  return SOURCE_TYPE_LABELS[sourceType] ?? sourceType
+}
+
+/** manual 是来源平台的默认占位，显示为「手动录入」；其它自由输入原样展示。 */
+function sourceText(value: string | null | undefined): string {
+  if (!value) return '—'
+  return value === 'manual' ? '手动录入' : value
+}
+
+/** 与匹配页一致的类别 / 级别中文映射。 */
+function categoryLabel(category: string): string {
+  const map: Record<string, string> = {
+    skill: '技能',
+    experience: '经验',
+    education: '学历',
+    location: '地点',
+    responsibility: '职责',
+    other: '其他'
+  }
+  return map[category] ?? category
+}
+
+function levelLabel(level: string): string {
+  const map: Record<string, string> = {
+    required: '必需',
+    preferred: '优先',
+    unspecified: '未声明'
+  }
+  return map[level] ?? level
+}
+
+/** ISO 时间 → 本地可读时间；空值回退为 —，非法值原样返回。 */
+function formatTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
 function requirementEvidence(item: MatchRequirement): string {
   if (item.evidence.length === 0) return '无证据片段'
   return item.evidence
     .map((row) => {
-      const trace = [row.claimId ? `claim ${row.claimId}` : null, row.evidenceId ? `evidence ${row.evidenceId}` : null]
+      const trace = [row.claimId ? `事实 ${row.claimId}` : null, row.evidenceId ? `证据 ${row.evidenceId}` : null]
         .filter((part): part is string => part !== null)
         .join(' / ')
       return trace.length > 0 ? `${row.text}（${trace}）` : row.text
@@ -181,7 +268,7 @@ async function startMaterialFlow(): Promise<void> {
 <template>
   <section class="page">
     <header class="page-head">
-      <el-button link type="primary" @click="router.push('/jobs')">← 返回职位中心</el-button>
+      <el-button link type="primary" @click="router.push('/jobs')">← 返回职位管理</el-button>
     </header>
 
     <el-card v-if="pageState === 'loading'" shadow="never" class="page-card">
@@ -206,7 +293,9 @@ async function startMaterialFlow(): Promise<void> {
           <div class="card-head">
             <span>{{ job.title }}</span>
             <div class="head-actions">
-              <el-tag size="small">{{ job.lifecycleStatus }}</el-tag>
+              <el-tag size="small" :type="jobStatusTagType(job.lifecycleStatus)">
+                {{ jobStatusLabel(job.lifecycleStatus) }}
+              </el-tag>
               <el-button size="small" type="primary" :loading="linking" @click="startMaterialFlow">
                 为此职位生成求职材料
               </el-button>
@@ -221,7 +310,7 @@ async function startMaterialFlow(): Promise<void> {
           <el-descriptions-item label="公司">{{ job.company }}</el-descriptions-item>
           <el-descriptions-item label="工作地点">{{ job.location ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="薪资">{{ job.salaryText ?? '—' }}</el-descriptions-item>
-          <el-descriptions-item label="来源平台">{{ job.sourcePlatform }}</el-descriptions-item>
+          <el-descriptions-item label="来源平台">{{ sourceText(job.sourcePlatform) }}</el-descriptions-item>
           <el-descriptions-item label="原始链接">
             <a v-if="job.sourceUrl" :href="job.sourceUrl" target="_blank" rel="noopener noreferrer">
               {{ job.sourceUrl }}
@@ -229,23 +318,29 @@ async function startMaterialFlow(): Promise<void> {
             <span v-else>—（未填写）</span>
           </el-descriptions-item>
           <el-descriptions-item label="首次 / 最近更新">
-            {{ job.firstSeen }} / {{ job.updatedAt }}
+            {{ formatTime(job.firstSeen) }} / {{ formatTime(job.updatedAt) }}
           </el-descriptions-item>
         </el-descriptions>
 
         <h4 class="section-title">职位描述（原始 JD）</h4>
         <pre class="jd-block">{{ job.jdText ?? '（未填写职位描述）' }}</pre>
 
-        <h4 class="section-title">字段来源（人工录入，不冒充平台验证）</h4>
+        <h4 class="section-title">字段来源（人工录入）</h4>
         <el-empty v-if="job.provenance.length === 0" description="没有字段来源记录" :image-size="60" />
         <el-table v-else :data="job.provenance" size="small" border>
-          <el-table-column prop="field" label="字段" width="140" />
-          <el-table-column prop="sourceType" label="来源类型" width="120" />
+          <el-table-column prop="field" label="字段" width="140">
+            <template #default="{ row }">{{ fieldLabel(row.field) }}</template>
+          </el-table-column>
+          <el-table-column prop="sourceType" label="来源类型" width="120">
+            <template #default="{ row }">{{ sourceTypeLabel(row.sourceType) }}</template>
+          </el-table-column>
           <el-table-column prop="sourceRef" label="来源引用" min-width="160">
-            <template #default="{ row }">{{ row.sourceRef ?? '—' }}</template>
+            <template #default="{ row }">{{ sourceText(row.sourceRef) }}</template>
           </el-table-column>
           <el-table-column prop="versionNo" label="版本" width="80" />
-          <el-table-column prop="changedAt" label="变更时间" width="190" />
+          <el-table-column prop="changedAt" label="变更时间" width="190">
+            <template #default="{ row }">{{ formatTime(row.changedAt) }}</template>
+          </el-table-column>
         </el-table>
       </el-card>
 
@@ -307,7 +402,7 @@ async function startMaterialFlow(): Promise<void> {
 
           <el-alert class="mt8" type="info" :closable="false" show-icon
             title="“证据不足”不等于“不具备”"
-            description="insufficient_evidence 表示简历里没有可用证据；not_matched 才表示存在明确的相反证据。两者分开展示，不合并。" />
+            description="「证据不足」表示简历里没有可用证据；「不匹配」才表示存在明确的相反证据。两者分开展示，不合并。" />
 
           <div v-for="group in groupedRequirements" :key="group.key" class="verdict-group">
             <div class="verdict-head">
@@ -320,12 +415,12 @@ async function startMaterialFlow(): Promise<void> {
                 <template #default="{ row }">{{ row.rawText }}</template>
               </el-table-column>
               <el-table-column label="类别 / 级别" width="150">
-                <template #default="{ row }">{{ row.category }} / {{ row.level }}</template>
+                <template #default="{ row }">{{ categoryLabel(row.category) }} / {{ levelLabel(row.level) }}</template>
               </el-table-column>
               <el-table-column label="说明" min-width="200">
                 <template #default="{ row }">{{ row.explanation }}</template>
               </el-table-column>
-              <el-table-column label="证据（可追溯到 claim / evidence）" min-width="260">
+              <el-table-column label="证据（可追溯到事实与证据）" min-width="260">
                 <template #default="{ row }">{{ requirementEvidence(row) }}</template>
               </el-table-column>
             </el-table>
