@@ -81,7 +81,7 @@ public class MaterialContentAssembler {
     }
 
     private static String footer() {
-        return "——本材料由规则模板生成（local-template-v1，非大模型），请人工审核修改后使用。";
+        return "——本材料由规则模板生成（非大模型），请人工审核修改后使用。";
     }
 
     private static MaterialContentAssembler.Assembled renderResume(

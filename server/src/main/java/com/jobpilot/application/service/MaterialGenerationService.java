@@ -508,7 +508,7 @@ public class MaterialGenerationService {
     }
 
     private static String notice() {
-        return "材料由规则模板生成（local-template-v1，非大模型）；状态为草稿（drafted），"
+        return "材料由规则模板生成（非大模型）；状态为草稿（drafted），"
                 + "非人工批准、非已投递；请人工审核修改后使用。";
     }
 }

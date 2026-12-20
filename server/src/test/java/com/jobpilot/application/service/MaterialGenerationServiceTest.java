@@ -273,7 +273,7 @@ class MaterialGenerationServiceTest {
                 "（待补充：暂无已确认的成果与荣誉）",
                 "（待补充：暂无已确认的证书与资质）",
                 "",
-                "——本材料由规则模板生成（local-template-v1，非大模型），请人工审核修改后使用。");
+                "——本材料由规则模板生成（非大模型），请人工审核修改后使用。");
         List<String> claimTexts = List.of("熟悉 Java", "掌握 Go 语言");
         for (String line : outcome.version().content().split("\n", -1)) {
             String stripped = line.startsWith("- ") ? line.substring(2) : line;
@@ -664,7 +664,7 @@ class MaterialGenerationServiceTest {
         assertThat(resume).contains("- 熟悉 Java\n");
         assertThat(resume).contains("- 掌握 Go 语言\n");
         assertThat(resume).endsWith(
-                "——本材料由规则模板生成（local-template-v1，非大模型），请人工审核修改后使用。");
+                "——本材料由规则模板生成（非大模型），请人工审核修改后使用。");
 
         String cover = service.generate(USER, appId,
                 new MaterialGenerationService.GenerateCommand(
