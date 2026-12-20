@@ -148,6 +148,13 @@ function overviewOf(applicationId: number): MaterialOverview | null {
   return overview.value.find((item) => item.applicationId === applicationId) ?? null
 }
 
+/** 申请完成占比（已完成 / 申请总数）；分母为 0 时返回 null 不显示进度条。 */
+const completedPct = computed(() => {
+  const f = followUp.value
+  return f && f.totalApplications > 0
+    ? Math.round((f.completedCount / f.totalApplications) * 100) : null
+})
+
 /** 优先用后端 overview 的真实职位名/公司；取不到再用职位列表映射；最后如实回退 jobId。 */
 const jobTitle = computed(() => (jobId: number): string => {
   const fromOverview = overview.value.find((item) => item.jobId === jobId)
@@ -208,6 +215,13 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
             已完成 {{ followUp.completedCount }} · 失败 {{ followUp.failedCount }} ·
             已撤回 {{ followUp.withdrawnCount }}
           </p>
+          <div class="flow-progress" v-if="completedPct !== null">
+            <span>申请完成进度</span>
+            <div class="flow-progress-bar">
+              <span :style="{ width: completedPct + '%' }"></span>
+            </div>
+            <span>{{ completedPct }}%</span>
+          </div>
           <p v-for="r in followUp.reminders" :key="r.applicationId + r.kind" class="hint">
             <el-tag size="small" :type="r.kind === 'action_required' ? 'danger' : 'warning'">
               {{ r.kind === 'action_required' ? '待处理' : '超期未更新' }}
@@ -317,6 +331,32 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.flow-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 12px;
+  font-size: 12.5px;
+  color: var(--jp-text-muted);
+}
+
+.flow-progress-bar {
+  flex: 1;
+  max-width: 320px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--jp-primary-soft);
+  overflow: hidden;
+}
+
+.flow-progress-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--jp-primary);
+  transition: width 0.3s ease;
 }
 
 .page-title {
