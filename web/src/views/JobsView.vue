@@ -475,6 +475,17 @@ const statusLabel = (status: string): string =>
 const sourceLabel = (sourceType: string): string =>
   sourceType === 'user_edit' ? '用户输入' : sourceType === 'platform' ? '平台' : 'AI 推断'
 
+/** 来源平台展示：manual 是未填写时的默认占位，显示为「手动录入」，其它自由输入原样显示。 */
+const sourcePlatformText = (value: string): string =>
+  value === 'manual' ? '手动录入' : value
+
+/** ISO 时间 → 本地可读时间；空值回退为 —，非法值原样返回。 */
+function formatTime(value: string | null | undefined): string {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
+}
+
 const canPrev = computed(() => page.value > 1)
 const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.value)
 </script>
@@ -616,7 +627,9 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="createdAt" label="创建时间" width="200" />
+          <el-table-column prop="createdAt" label="创建时间" width="200">
+            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+          </el-table-column>
           <el-table-column label="操作" width="150">
             <template #default="{ row }">
               <el-button size="small" link type="primary" @click.stop="openJob(row.id)">详情</el-button>
@@ -689,8 +702,8 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
               show-word-limit placeholder="粘贴完整 JD，或从文件导入" />
           </el-form-item>
           <div class="grid-2">
-            <el-form-item label="来源平台（可选，≤32；留空记为 manual）">
-              <el-input v-model="createForm.sourcePlatform" maxlength="32" placeholder="如：manual / boss" />
+            <el-form-item label="来源平台（可选，最多 32 字；留空记为「手动录入」）">
+              <el-input v-model="createForm.sourcePlatform" maxlength="32" placeholder="如：boss / 猎聘 / 内推" />
             </el-form-item>
             <el-form-item label="来源链接（可选）">
               <el-input v-model="createForm.sourceUrl" maxlength="1024" />
@@ -729,8 +742,8 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
         <div class="meta">
           <span>公司：{{ selected.company }}</span>
           <span>地点：{{ selected.location ?? '—' }}</span>
-          <span>来源：{{ selected.sourcePlatform }}<template v-if="selected.sourceUrl">（{{ selected.sourceUrl }}）</template></span>
-          <span>创建：{{ selected.createdAt }}</span>
+          <span>来源：{{ sourcePlatformText(selected.sourcePlatform) }}<template v-if="selected.sourceUrl">（{{ selected.sourceUrl }}）</template></span>
+          <span>创建：{{ formatTime(selected.createdAt) }}</span>
         </div>
 
         <el-form label-position="top">

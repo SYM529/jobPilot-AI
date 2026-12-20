@@ -12,7 +12,7 @@ const attemptedPath = route.fullPath.split('?')[0]
       <template #extra>
         <p class="path">请求路径：{{ attemptedPath }}</p>
         <router-link to="/">
-          <el-button type="primary">返回概览</el-button>
+          <el-button type="primary">回工作台</el-button>
         </router-link>
       </template>
     </el-result>

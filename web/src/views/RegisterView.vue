@@ -133,7 +133,7 @@ function goLogin(): void {
           <div class="auth-card-head">
             <span>注册 JobPilot AI 账号</span>
             <span class="auth-card-sub">
-              注册需要后端数据库服务就绪；服务暂不可用时会单独提示，请稍后重试。
+              使用邮箱与密码创建账号。
             </span>
           </div>
         </template>

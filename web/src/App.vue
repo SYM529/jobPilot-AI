@@ -128,7 +128,6 @@ watch(
           <AppIcon name="menu" :size="20" />
         </el-button>
         <div class="app-header-title">
-          <span class="app-header-kicker">JobPilot AI</span>
           <span class="app-header-page">{{ pageTitle }}</span>
         </div>
       </div>
@@ -221,22 +220,13 @@ watch(
 
 .app-header-title {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   line-height: 1.2;
   min-width: 0;
 }
 
-.app-header-kicker {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--jp-primary);
-}
-
 .app-header-page {
   display: block;
-  margin: 2px 0 0;
   font-size: 16px;
   font-weight: 600;
   color: var(--jp-text);
@@ -418,12 +408,7 @@ watch(
     padding: 0 14px;
   }
 
-  .app-header-kicker {
-    display: none;
-  }
-
   .app-header-page {
-    margin: 0;
     font-size: 15px;
   }
 

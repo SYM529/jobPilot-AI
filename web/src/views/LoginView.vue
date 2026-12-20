@@ -128,7 +128,7 @@ async function onSubmit(): Promise<void> {
           <div class="auth-card-head">
             <span>登录 JobPilot AI</span>
             <span class="auth-card-sub">
-              登录需要后端认证服务就绪；服务暂不可用时会单独提示，不计为密码错误。
+              使用邮箱与密码登录。
             </span>
           </div>
         </template>
