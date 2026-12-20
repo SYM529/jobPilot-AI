@@ -243,6 +243,17 @@ public enum ApiErrorCode {
             "已有更新的材料版本，旧审批不能授权当前材料", HttpStatus.UNPROCESSABLE_ENTITY),
 
     /**
+     * 当前版本正文为空，不能批准。422xx / 16
+     *
+     * <p>空正文没有可绑定的材料内容：批准"空材料"没有意义，也会让核验面板的
+     * FAILED（材料正文为空，无法核验）与批准成功并存。服务端拒绝针对空正文新建批准；
+     * 同一版本已有 APPROVED 的历史空版本仍按幂等返回（不重复创建）。
+     */
+    APPROVAL_EMPTY_CONTENT(42216,
+            "当前版本正文为空，无法批准；请先生成或填写材料内容",
+            HttpStatus.UNPROCESSABLE_ENTITY),
+
+    /**
      * 材料版本数量已达上限。422xx / 11（E.10-C / N-8）
      *
      * <p><b>为什么单独一个码，而不是复用 {@link #BUSINESS_ERROR}（42201）</b>：

@@ -177,6 +177,14 @@ public class ApprovalService {
                         ApiErrorCode.APPROVAL_VERSION_ALREADY_TERMINAL.defaultMessage());
             }
 
+            // ③.5 空正文不能批准（P2）：正文为空白时没有可绑定的材料内容，
+            //    核验面板同样会报 FAILED「材料正文为空，无法核验」——批准空材料没有意义。
+            //    放在 ③ 之后：同一版本已有 APPROVED 的历史空版本仍按幂等返回，不重复创建。
+            if (version.content() == null || version.content().trim().isEmpty()) {
+                throw new BusinessException(ApiErrorCode.APPROVAL_EMPTY_CONTENT,
+                        ApiErrorCode.APPROVAL_EMPTY_CONTENT.defaultMessage());
+            }
+
             // ④ 【E.10-C / N-1】目标版本必须仍是该申请的"当前版本"。
             //    【为什么必须在 ③ 之后】③ 处理的是"该版本已有审批行"（幂等 / 40911），
             //    那是更强的历史终态约束，必须先判；否则"新版本取代后重批旧版本"会从

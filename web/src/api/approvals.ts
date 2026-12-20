@@ -77,6 +77,8 @@ export function approvalErrorText(error: { code: number | null; message: string 
       return '该审批已过期，请重新审批'
     case 42210:
       return '已有更新的材料版本，旧审批不能授权当前材料'
+    case 42216:
+      return '当前版本正文为空，无法批准；请先生成或填写材料内容'
     case 40411:
       return '审批记录不存在，或不属于当前账号'
     case 40409:

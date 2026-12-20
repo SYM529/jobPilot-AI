@@ -173,6 +173,23 @@ class ApprovalEndpointTest {
     }
 
     @Test
+    @DisplayName("空正文版本批准：422 42216，不产生审批记录")
+    void approveBlankContentVersionRejected() throws Exception {
+        ApplicationVersion blank = store.appendVersion(OWNER, applicationId,
+                ApplicationVersionKind.RESUME, "   ", ApplicationVersionCause.USER_EDIT,
+                "manual-edit");
+
+        mockMvc.perform(post("/api/v1/applications/" + applicationId + "/approvals")
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versionId\":" + blank.id() + "}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value(42216));
+
+        assertThat(approvals.size(OWNER)).isZero();
+    }
+
+    @Test
     @DisplayName("E.6-C1 可靠性标注头覆盖异常响应：401 / 42210 / 40910 均携带")
     void reliabilityHeadersCoverErrorResponses() throws Exception {
         // ① 未认证 401（安全过滤器生成，验证过滤器早于认证链）

@@ -195,6 +195,16 @@ describe('ApprovalPanel（组件）', () => {
     expect(missingPointer.text()).toContain('否：已被当前版本取代')
   })
 
+  it('当前版本正文为空（或仅空白）：禁用批准按钮并提示先填写正文', async () => {
+    const blankVersion: ApplicationVersionView = { ...VERSION_V4, content: '   ' }
+    const wrapper = await mountPanel({ versions: [VERSION_V1, blankVersion] })
+    const text = wrapper.text()
+
+    expect(approveButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(text).toContain('当前版本正文为空，不能批准')
+    expect(text).toContain('请先生成草稿或填写正文并保存为新版本，再对当前版本发起批准。')
+  })
+
   it('无审批记录：展示空态与说明，批准当前版本成功（调用接口、刷新列表、emit changed）', async () => {
     mocks.listApprovals.mockResolvedValueOnce([]).mockResolvedValueOnce([APPROVED_CURRENT])
     const wrapper = await mountPanel()

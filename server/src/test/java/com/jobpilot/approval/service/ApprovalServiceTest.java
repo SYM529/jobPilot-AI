@@ -138,6 +138,20 @@ class ApprovalServiceTest {
     }
 
     @Test
+    @DisplayName("空正文版本不能批准：42216，不产生审批记录")
+    void rejectBlankContentVersion() {
+        ApplicationVersion blank = store.appendVersion(USER, applicationId,
+                ApplicationVersionKind.RESUME, "   ", ApplicationVersionCause.USER_EDIT,
+                "manual-edit");
+
+        assertThatThrownBy(() -> approve(blank.id()))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
+                        .isEqualTo(ApiErrorCode.APPROVAL_EMPTY_CONTENT));
+        assertThat(service.listForApplication(USER, applicationId)).isEmpty();
+    }
+
+    @Test
     @DisplayName("② 同版本重复批准幂等：不重复创建、不重复审计")
     void approveIsIdempotentForSameVersion() {
         Approval first = approve(v1.id());

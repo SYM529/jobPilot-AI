@@ -86,6 +86,12 @@ const activeForCurrent = computed<ApprovalView | null>(() => {
   )
 })
 
+/** 当前版本正文为空白（含仅空白字符）：没有可批准的材料内容，禁用批准按钮并提示。 */
+const currentContentBlank = computed(() => {
+  const version = currentVersion.value
+  return version !== null && (version.content ?? '').trim().length === 0
+})
+
 /** 存在被当前版本取代的旧批准 → 顶部提示。 */
 const supersededActive = computed(() =>
   approvals.value.filter(
@@ -208,7 +214,7 @@ function hashPrefix(hash: string | null): string {
           <el-button
             type="primary"
             size="small"
-            :disabled="currentVersion === null || activeForCurrent !== null || busyKey !== null"
+            :disabled="currentVersion === null || activeForCurrent !== null || currentContentBlank || busyKey !== null"
             :loading="busyKey === 'approve'"
             @click="approveCurrent"
           >
@@ -241,6 +247,16 @@ function hashPrefix(hash: string | null): string {
       show-icon
       :title="`有 ${supersededActive.length} 条批准已绑定在旧版本上`"
       description="材料更新后，旧审批不能授权新版本——请在确认新内容后重新批准当前版本。"
+    />
+
+    <el-alert
+      v-if="currentContentBlank"
+      class="mt8"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="当前版本正文为空，不能批准"
+      description="请先生成草稿或填写正文并保存为新版本，再对当前版本发起批准。"
     />
 
     <el-alert
