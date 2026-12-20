@@ -59,6 +59,14 @@ async function signOut(): Promise<void> {
 const statusTagType = computed(() =>
   auth.user?.status === 'active' ? 'success' : 'danger')
 
+/** 账号状态中文文案（后端枚举 active / disabled → 正常 / 已停用）。 */
+const statusText = computed(() => {
+  const status = auth.user?.status
+  if (status === 'active') return '正常'
+  if (status === 'disabled') return '已停用'
+  return status ?? ''
+})
+
 const createdAtText = computed(() => {
   if (!auth.user?.createdAt) {
     return ''
@@ -127,29 +135,37 @@ async function loadProfile(): Promise<void> {
 }
 
 /** 客户端校验（与后端规则同源）；返回空数组 = 通过。 */
+const FIELD_LABELS = {
+  headline: '一句话标题',
+  summary: '自我描述',
+  location: '所在地',
+  targetRoles: '目标角色',
+  workplacePrefs: '工作方式偏好'
+} as const
+
 const violations = computed<string[]>(() => {
   const issues: string[] = []
   if (form.headline.length > LIMITS.headline) {
-    issues.push(`headline 长度不得超过 ${LIMITS.headline}`)
+    issues.push(`${FIELD_LABELS.headline}不能超过 ${LIMITS.headline} 字`)
   }
   if (form.summary.length > LIMITS.summary) {
-    issues.push(`summary 长度不得超过 ${LIMITS.summary}`)
+    issues.push(`${FIELD_LABELS.summary}不能超过 ${LIMITS.summary} 字`)
   }
   if (form.location.length > LIMITS.location) {
-    issues.push(`location 长度不得超过 ${LIMITS.location}`)
+    issues.push(`${FIELD_LABELS.location}不能超过 ${LIMITS.location} 字`)
   }
   for (const [items, label] of [
-    [form.targetRoles, 'targetRoles'],
-    [form.workplacePrefs, 'workplacePrefs']
+    [form.targetRoles, FIELD_LABELS.targetRoles],
+    [form.workplacePrefs, FIELD_LABELS.workplacePrefs]
   ] as const) {
     if (items.length > LIMITS.listItems) {
-      issues.push(`${label} 最多 ${LIMITS.listItems} 项`)
+      issues.push(`${label}最多 ${LIMITS.listItems} 项`)
     }
     if (items.some((item) => item.length > LIMITS.listItemLength)) {
-      issues.push(`${label} 单项长度不得超过 ${LIMITS.listItemLength}`)
+      issues.push(`${label}单项不能超过 ${LIMITS.listItemLength} 字`)
     }
     if (items.some((item) => item.trim().length === 0)) {
-      issues.push(`${label} 不允许空白元素`)
+      issues.push(`${label}不能有空白项`)
     }
   }
   return issues
@@ -182,7 +198,7 @@ async function saveProfileChanges(): Promise<void> {
     const persisted = await saveProfile(buildPayload())
     applyProfile(persisted)
     profileState.value = 'ready'
-    saveNotice.value = { type: 'success', text: '保存成功（服务器已确认持久化）' }
+    saveNotice.value = { type: 'success', text: '已保存' }
   } catch (error) {
     // 失败：保留用户输入（不清空表单），如实反馈
     const display = error instanceof ApiError ? error.toDisplayText() : '保存失败'
@@ -210,7 +226,7 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
     <header class="page-head">
       <h1 class="page-title">个人资料</h1>
       <p class="page-sub">
-        账号（/users/me）与职业档案（/users/me/profile）是两个独立资源；档案支持真实读取与保存（upsert）。
+        查看账号信息，编辑并保存你的职业档案。
       </p>
     </header>
 
@@ -258,7 +274,7 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
       <el-card shadow="never" class="page-card">
         <template #header>
           <div class="card-head">
-            <span>当前账号（真实数据，来自 GET /api/v1/users/me）</span>
+            <span>当前账号</span>
             <el-button size="small" plain type="danger" @click="signOut">登出当前设备</el-button>
           </div>
         </template>
@@ -267,7 +283,7 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
           <el-descriptions-item label="邮箱">{{ auth.user?.email }}</el-descriptions-item>
           <el-descriptions-item label="展示名">{{ auth.user?.displayName }}</el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="statusTagType" size="small">{{ auth.user?.status }}</el-tag>
+            <el-tag :type="statusTagType" size="small">{{ statusText }}</el-tag>
             <span v-if="auth.user?.status === 'disabled'" class="status-note">
               账号已停用；已签发的访问令牌在剩余有效期内（最长 2 小时）仍可用。
             </span>
@@ -281,7 +297,7 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
         <template #header>
           <div class="card-head">
             <span>
-              职业档案（GET/PUT /api/v1/users/me/profile）
+              职业档案
               <el-tag v-if="profileState === 'missing'" type="warning" size="small">尚无档案，保存即首次创建</el-tag>
             </span>
             <el-button size="small" plain @click="loadProfile" :disabled="profileState === 'loading'">
@@ -304,8 +320,8 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
 
         <template v-if="profileState === 'ready' || profileState === 'missing'">
           <p class="hint">
-            PUT 整体替换 + upsert（E.2-D1 U-2/U-3/U-4/U-7）：提交全部字段；留空 = 清空该字段；
-            空数组与 null 一样表示"未填写"。{{ profileState === 'missing' ? '当前尚无档案，保存将创建。' : '' }}
+            保存时会提交全部字段并覆盖当前档案，留空的字段会被清空。
+            {{ profileState === 'missing' ? '当前尚无档案，保存后将创建。' : '' }}
           </p>
 
           <el-form label-position="top">
@@ -350,7 +366,7 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
             :title="saveNotice.text" />
 
           <div class="actions">
-            <el-tooltip :content="violations.length > 0 ? '存在未通过校验的输入' : 'PUT 整体替换提交全部字段'"
+            <el-tooltip :content="violations.length > 0 ? '存在未通过校验的输入' : '保存会提交全部字段并覆盖当前档案'"
               placement="top">
               <span>
                 <el-button type="primary" :loading="saving" :disabled="violations.length > 0"

@@ -46,6 +46,9 @@ const rows = computed(() => [
   { label: '模型调用', value: '用户自带 API Key（BYOK）；未配置时不调用外部模型' }
 ])
 
+/** 运行配置属技术信息，默认收起（空数组 = 全部折叠）。 */
+const runtimeOpen = ref<string[]>([])
+
 const configured = computed(() => credential.value?.configured === true)
 
 function applyPreset(label: string): void {
@@ -177,16 +180,19 @@ onMounted(loadCredential)
   <section class="page">
     <header class="page-head">
       <h1 class="page-title">设置</h1>
-      <p class="page-sub">查看运行配置，并管理你自己的 AI 模型密钥。</p>
+      <p class="page-sub">管理你自己的 AI 模型密钥。</p>
     </header>
 
-    <el-card shadow="never" class="page-card">
-      <template #header><span>运行配置</span></template>
-      <el-descriptions :column="1" border>
-        <el-descriptions-item v-for="row in rows" :key="row.label" :label="row.label">
-          {{ row.value }}
-        </el-descriptions-item>
-      </el-descriptions>
+    <el-card shadow="never" class="page-card runtime-card">
+      <el-collapse v-model="runtimeOpen">
+        <el-collapse-item name="runtime" title="运行配置（技术信息）">
+          <el-descriptions :column="1" border>
+            <el-descriptions-item v-for="row in rows" :key="row.label" :label="row.label">
+              {{ row.value }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-collapse-item>
+      </el-collapse>
     </el-card>
 
     <el-card v-loading="loading" shadow="never" class="page-card">
@@ -326,6 +332,12 @@ onMounted(loadCredential)
 
 .page-card {
   width: 100%;
+}
+
+.runtime-card :deep(.el-collapse-item__header) {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
 }
 
 .mb {

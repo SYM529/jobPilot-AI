@@ -122,7 +122,7 @@ describe('SettingsView（组件）', () => {
     const text = wrapper.text()
 
     expect(mocks.getAiCredential).toHaveBeenCalled()
-    expect(text).toContain('查看运行配置，并管理你自己的 AI 模型密钥。')
+    expect(text).toContain('管理你自己的 AI 模型密钥。')
     expect(text).toContain('API 基础路径')
     expect(text).toContain('http://127.0.0.1:8081/api/v1')
     expect(text).toContain('请求超时')
