@@ -26,8 +26,7 @@ const NAV_ITEMS = [
   { path: '/resumes', label: '简历管理', icon: 'resume' },
   { path: '/claims', label: '事实库', icon: 'claims' },
   { path: '/matches', label: '职位匹配', icon: 'matches' },
-  { path: '/materials', label: '求职材料', icon: 'materials' },
-  { path: '/applications', label: '申请跟踪', icon: 'applications' },
+  { path: '/applications', label: '申请与材料', icon: 'applications' },
   { path: '/reviews', label: '人工复核', icon: 'reviews' },
   { path: '/profile', label: '个人资料', icon: 'profile' },
   { path: '/settings', label: '设置', icon: 'settings' }
@@ -46,8 +45,7 @@ const activeMenu = computed(() => {
   if (path.startsWith('/resumes')) return '/resumes'
   if (path.startsWith('/claims')) return '/claims'
   if (path.startsWith('/matches')) return '/matches'
-  if (path === '/materials') return '/materials'
-  if (path.startsWith('/applications')) return '/applications'
+  if (path.startsWith('/materials') || path.startsWith('/applications')) return '/applications'
   if (path.startsWith('/reviews')) return '/reviews'
   if (path.startsWith('/profile')) return '/profile'
   if (path.startsWith('/settings')) return '/settings'

@@ -715,14 +715,14 @@ async function saveEdit(): Promise<void> {
           </el-descriptions-item>
         </el-descriptions>
         <el-alert class="mt8" type="info" :closable="false" show-icon
-          title="四类状态严格区分，不能混为一谈"
-          description="材料准备状态（版本与生成器）≠ 材料审批状态（人工批准记录）≠ 申请进度状态（applications.status）≠ 投递记录（用户自述的 applied_at 与完成来源）。材料已批准不等于申请已提交；「已投递（自述）」未经平台验证；报告完成也不等于平台验证结果。" />
+          title="材料、审批、申请、投递是四件不同的事"
+          description="材料已批准不等于已投递；你记录的投递进展未经平台验证，仅作本人跟踪。" />
         <el-alert v-if="detail.versionHistoryLostLikely" class="mt8" type="warning" :closable="false" show-icon
           title="版本历史可能已丢失"
           description="该申请当前没有任何版本记录——历史可能因服务重启、存储模式或异常不可用。你可以重新编辑材料生成新版本；事实引用快照同样以服务端当前数据为准。" />
         <el-alert v-else-if="persistentStorage" class="mt8" type="info" :closable="false" show-icon
-          title="材料版本与事实引用已持久化到数据库（JDBC 模式），服务重启后仍保留。"
-          description="审批记录与审计同样落库；批准仍不等于已投递。" />
+          title="材料版本与事实引用已保存，服务重启后仍保留。"
+          description="审批记录同样保存；批准不等于已投递。" />
         <el-alert v-else class="mt8" type="info" :closable="false" show-icon
           title="当前为内存存储模式：材料版本历史会随服务重启丢失；申请记录本身已持久化。"
           description="你随时可以重新编辑材料生成新版本；历史版本在本次服务运行期间只读保留。" />
@@ -841,9 +841,7 @@ async function saveEdit(): Promise<void> {
             </el-table-column>
           </el-table>
           <p class="hint mt8">
-            只有当前版本可发起批准；content_hash 精确绑定该版本；不重复消费、不对终态重批。
-            <b>批准 ≠ 已投递</b>：本系统无自动投递能力，批准成功后也不会显示"已投递"。
-            审批状态按服务端真实枚举（approved / voided / consumed）展示，"已过期"仅为展示派生提示。
+            只有当前版本可发起批准。<b>批准 ≠ 已投递</b>：本系统不自动投递，批准也不会标记"已投递"。
           </p>
           <h4 class="section-title">材料核验（三态只读）</h4>
           <VerificationPanel
@@ -978,7 +976,7 @@ async function saveEdit(): Promise<void> {
       <el-card shadow="never" class="page-card">
         <template #header>手动记录申请进展（用户自述，user_reported）</template>
         <el-alert type="warning" :closable="false" show-icon class="mb8"
-          title="以下记录全部为用户自述（user_reported），未经平台验证"
+          title="以下为你自己记录的进展，未经平台验证"
           description="记录已投递不等于平台确认投递；报告完成 / 失败 / 撤回只写入本申请的自述记录，不会自动登录招聘平台、不会自动投递、不会发送任何消息。终态（completed / failed / withdrawn）后不能再变更，撤回需要二次确认。" />
         <el-radio-group v-model="reportEvent">
           <el-radio-button value="delivered">已投递</el-radio-button>

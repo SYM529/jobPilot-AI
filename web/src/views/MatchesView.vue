@@ -202,6 +202,20 @@ const readyToMatch = computed(
     !matching.value
 )
 
+/** 匹配引导：根据真实数据状态说明"缺什么"，能跳转的给跳转目标。 */
+const matchGuide = computed(() => {
+  if (loadingOptions.value) return null
+  if (resumes.value.length === 0)
+    return { text: '还没有简历：先上传并解析一份，才能选版本参与匹配。', action: '去上传简历', path: '/resumes' }
+  if (jobs.value.length === 0)
+    return { text: '还没有职位：先添加职位并粘贴完整 JD。', action: '去添加职位', path: '/jobs' }
+  if (!selectedResumeId.value || !selectedVersionId.value)
+    return { text: '选择一份简历及其版本，即可开始匹配。', action: null, path: null }
+  if (!selectedJobId.value)
+    return { text: '再选择一个职位，即可开始匹配。', action: null, path: null }
+  return { text: '已就绪，点击「开始匹配」生成报告。', action: null, path: null }
+})
+
 function dismissError(): void {
   errorKind.value = ''
   errorMessage.value = ''
@@ -463,6 +477,11 @@ onMounted(async () => {
         </el-form-item>
 
         <el-form-item>
+          <div v-if="matchGuide" class="match-guide">
+            <span>{{ matchGuide.text }}</span>
+            <el-button v-if="matchGuide.path" link type="primary" size="small"
+              @click="router.push(matchGuide.path)">{{ matchGuide.action }} →</el-button>
+          </div>
           <el-button type="primary" :loading="matching" :disabled="!readyToMatch" @click="submitMatch">
             {{ matching ? '匹配中…' : '开始匹配' }}
           </el-button>
@@ -745,6 +764,20 @@ onMounted(async () => {
 <style scoped>
 .matches-page {
   width: 100%;
+}
+
+.match-guide {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: var(--jp-primary-soft);
+  color: var(--jp-text);
+  font-size: 13px;
 }
 
 .page-head h1 {

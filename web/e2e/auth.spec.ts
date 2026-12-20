@@ -14,13 +14,13 @@ test.describe('认证流程（真实后端）', () => {
     expect(errors).toEqual([])
   })
 
-  test('UI 登录 → 进入投递记录；凭据不落 localStorage，refresh cookie 不可被 JS 读取', async ({
+  test('UI 登录 → 进入申请与材料；凭据不落 localStorage，refresh cookie 不可被 JS 读取', async ({
     page
   }) => {
     const errors = collectPageErrors(page)
 
     await loginWithUi(page, '/applications')
-    await expect(page.getByRole('heading', { name: '投递记录' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '申请与材料' })).toBeVisible()
 
     const storage = await page.evaluate(() => ({
       localKeys: Object.keys(localStorage),

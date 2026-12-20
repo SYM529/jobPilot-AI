@@ -16,8 +16,8 @@
         </div>
       </template>
       <el-alert type="warning" :closable="false" show-icon
-        title="身份待定事实不参与正常事实验证、职位匹配和材料生成。"
-        description="系统不会自动关闭或自动确认它们，也没有设定过期时间；当前不提供解除待定的操作入口。" />
+        :title="`身份待定（${pendingItems.length} 条）不参与匹配和生成`"
+        description="这部分是只读记录，你无需处理；继续在下方核对并确认待确认事实即可。" />
       <el-alert v-if="pendingError" class="mt8" type="error" :closable="false" show-icon
         :title="pendingError" />
       <p v-else-if="!pendingLoading && pendingItems.length === 0" class="subtle small">
@@ -77,7 +77,7 @@
       </p>
 
       <el-alert v-if="errorKind === 'unavailable'" type="warning" :closable="false" show-icon
-        title="事实服务暂不可用（认证未配置或依赖不可达）——这不代表你没有事实，请稍后重试。" />
+        title="事实暂时加载失败，请稍后重试。" />
       <el-alert v-else-if="errorKind === 'notfound'" type="info" :closable="false" show-icon
         title="该事实不存在，或不属于当前账号。" />
       <el-alert v-else-if="errorKind === 'other'" type="error" :closable="false" show-icon
@@ -220,7 +220,7 @@
         <h3 class="section-title">影响面（改这条事实会波及哪些材料）</h3>
         <div class="usages-block">
           <el-alert v-if="detail.pendingIdentity" type="warning" :closable="false" show-icon
-            title="该事实身份待定：它不参与新的匹配与生成，但历史材料可能引用过它。下列引用应按历史快照理解，不代表当前可用于生成。" />
+            title="该事实尚未确认身份，不参与新的匹配；历史引用仅供查看。" />
           <div class="usages-head">
             <el-button size="small" :loading="usagesLoading" @click="loadUsages">
               {{ usages === null ? '查看引用情况' : '重新查询' }}
@@ -412,7 +412,7 @@
             {{ paragraphText(ev.locator.paragraph) }} /
             字符 {{ ev.locator.charStart }}–{{ ev.locator.charEnd }}
           </p>
-          <p v-else class="subtle small">该证据没有原文定位（用户陈述类，不伪造简历锚点）。</p>
+          <p v-else class="subtle small">该证据为你的自述，没有简历原文定位。</p>
 
           <!-- E13-3：原文追溯（后端返回真实上下文与偏移，前端只做高亮渲染） -->
           <div class="evidence-actions">

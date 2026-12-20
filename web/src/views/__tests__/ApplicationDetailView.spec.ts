@@ -530,7 +530,7 @@ describe('ApplicationDetailView（组件）', () => {
     expect(text).toContain('未审批')
     expect(text).toContain('本版本 Claim 引用（1 条）')
     expect(text).toContain('c_java')
-    expect(text).toContain('材料版本与事实引用已持久化到数据库（JDBC 模式），服务重启后仍保留。')
+    expect(text).toContain('材料版本与事实引用已保存，服务重启后仍保留。')
 
     // 匹配报告与 JD 优化提示
     expect(text).toContain('匹配报告（#7，partially_matched）')

@@ -296,10 +296,10 @@ describe('ApplicationsView（组件）', () => {
     wrapper.unmount()
   })
 
-  it('/materials 路由：标题切换为「求职材料工作区」', async () => {
+  it('/materials 别名：标题统一为「申请与材料」', async () => {
     mocks.route.path = '/materials'
     const wrapper = await mountView()
-    expect(wrapper.find('.page-title').text()).toBe('求职材料工作区')
+    expect(wrapper.find('.page-title').text()).toBe('申请与材料')
   })
 
   it('刷新按钮：重新拉取跟进复盘与申请列表', async () => {

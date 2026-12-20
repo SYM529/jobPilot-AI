@@ -54,9 +54,6 @@ const listError = ref<string | null>(null)
 const followUp = ref<FollowUpReview | null>(null)
 const followUpError = ref<string | null>(null)
 
-/** 是否从 /materials 别名进入（同一组件，仅标题/说明不同）。 */
-const materialsWorkspace = computed(() => route.path.startsWith('/materials'))
-
 /** 从职位页「创建申请」跳转而来：自动创建并跳详情（40908 时跳已有申请）。 */
 const creating = ref(false)
 const createNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
@@ -172,14 +169,10 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
 <template>
   <section class="page">
     <header class="page-head">
-      <h2 class="page-title">{{ materialsWorkspace ? '求职材料工作区' : '投递记录' }}</h2>
+      <h2 class="page-title">申请与材料</h2>
       <p class="page-sub">
-        申请 = 职位 × 简历版本 × 申请材料版本。材料生成状态 ≠ 审批状态 ≠ 投递状态；
-        本系统无自动投递能力，所有对外动作都必须经过人工审批，本页面只做记录与材料管理。
-      </p>
-      <p class="page-sub">
-        入口：职位详情「为此职位生成求职材料」、匹配结果「进入材料工作区」、本页「详情」，
-        三者都复用 by-job 幂等接口取用同一份申请，不会重复创建。
+        一个申请 = 职位 × 简历版本 × 申请材料版本。这里查看材料版本、审批状态与投递进展（用户自述）；
+        本系统不自动投递，所有对外动作都需你本人审批与记录。
         <el-button link type="primary" size="small" @click="router.push('/jobs')">去职位管理</el-button>
       </p>
     </header>
@@ -189,7 +182,7 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
     </el-card>
 
     <el-alert v-else-if="pageState === 'unauthenticated'" type="info" :closable="false" show-icon
-      title="尚未登录" description="投递记录属于个人数据，需要登录后访问。">
+      title="尚未登录" description="申请与材料属于个人数据，需要登录后访问。">
       <el-button type="primary" size="small" class="mt8"
         @click="router.push({ name: 'login', query: { redirect: '/applications' } })">去登录</el-button>
     </el-alert>

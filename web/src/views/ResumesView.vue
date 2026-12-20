@@ -1000,8 +1000,7 @@ function formatTime(value: string | null): string {
             @click="startExtraction(extractionVersionId)">开始抽取</el-button>
         </div>
         <p class="hint">
-          说明：抽取为确定性规则基线（非大模型，真实 AI 模型 NOT_CONFIGURED）；候选只有您逐条确认后才会进入事实库参与匹配，
-          AI 不能自行置为已确认。被拒候选不创建事实；无法定位原文的候选不会伪造证据。
+          事实由规则自动抽取，只有你逐条确认后才会参与匹配；AI 不会自行确认，被拒候选也不会创建事实。
         </p>
       </div>
     </el-dialog>

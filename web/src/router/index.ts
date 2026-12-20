@@ -84,14 +84,14 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/applications',
-    // E.15 / E15-1：材料工作区入口。与投递记录共用同一只读列表组件，
-    // 避免两套互不一致的列表实现；职位详情、匹配结果、申请列表三处入口
-    // 都落到既有 by-job 幂等链路（/applications/by-job/{jobId}）。
+    // 申请与材料工作区：材料版本/审批状态与投递进展（用户自述）同一页面。
+    // /materials 保留为别名，仅兼容旧链接/旧书签（侧边栏已合并为单一入口）；
+    // 职位详情、匹配结果、申请列表三处入口都走 by-job 幂等链路（/applications/by-job/{jobId}）。
     alias: '/materials',
     name: 'applications',
     component: () => import('../views/ApplicationsView.vue'),
     // E.6-A：申请记录属于个人数据，页面需要登录；真正边界仍在后端守卫
-    meta: { title: '投递记录', requiresAuth: true }
+    meta: { title: '申请与材料', requiresAuth: true }
   },
   {
     path: '/applications/:applicationId',

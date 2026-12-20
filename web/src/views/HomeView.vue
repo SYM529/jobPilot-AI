@@ -77,9 +77,34 @@ const matchedCoverageText = computed(() => {
   return `${dashboard.value.jobMatched} / ${dashboard.value.jobTotal}`
 })
 
+/** 把分子/分母转成 0–100 整数百分比；数据缺失或分母为 0 时返回 null（显示 —，不伪造）。 */
+function pct(num: number | null | undefined, den: number | null | undefined): number | null {
+  if (num == null || den == null || den === 0) return null
+  return Math.min(100, Math.max(0, Math.round((num / den) * 100)))
+}
+const matchCoveragePct = computed(() => pct(dashboard.value?.jobMatched, dashboard.value?.jobTotal))
+const highMatchPct = computed(() => pct(dashboard.value?.jobHighMatch, dashboard.value?.jobTotal))
+const claimConfirmPct = computed(() => {
+  const total = counts.value.claims
+  const pending = counts.value.pendingClaims
+  return total == null || pending == null ? null : pct(total - pending, total)
+})
+
 const isLoggedIn = computed(() => authStore.authenticated)
 
 const displayName = computed(() => authStore.user?.displayName ?? '')
+
+/** 工作台下一步引导：根据真实统计提示，数据未就绪时返回空串不误导。 */
+const nextStep = computed(() => {
+  if (!isLoggedIn.value) return '登录后开始使用工作台'
+  const { resumes, jobs, matches, claims, pendingClaims } = counts.value
+  if (resumes === null || jobs === null || matches === null || claims === null || pendingClaims === null) return ''
+  if (resumes === 0) return '先上传一份简历，建立求职档案'
+  if (pendingClaims > 0) return `确认 ${pendingClaims} 条待办事实，即可参与匹配`
+  if (jobs === 0) return '添加第一个职位，粘贴完整 JD'
+  if (matches === 0) return '发起第一次匹配，得到有证据的报告'
+  return '工作流已就绪，可继续添加职位或发起匹配'
+})
 
 const workflowCards = computed(() => [
   {
@@ -115,20 +140,18 @@ const workflowCards = computed(() => [
     desc: '选择简历版本与职位，得到有证据、有解释的匹配报告'
   },
   {
-    path: '/materials',
-    label: '求职材料',
-    icon: 'materials',
-    count: null,
-    desc: '查看材料版本、事实引用与审批状态；数量请在材料工作区查看，不自动投递'
-  },
-  {
     path: '/applications',
-    label: '申请跟踪',
+    label: '申请与材料',
     icon: 'applications',
     count: null,
-    desc: '用户自述投递与进展、申请活动时间线；数量请在申请列表查看'
+    desc: '查看材料版本、审批状态与投递进展（用户自述）；本系统不自动投递'
   }
 ])
+
+/** 主流程 4 步（注入序号）与辅助入口（降权展示）。 */
+const mainFlowCards = computed(() =>
+  workflowCards.value.slice(0, 4).map((card, index) => ({ ...card, step: index + 1 })))
+const assistCards = computed(() => workflowCards.value.slice(4))
 
 /** 把未知异常转为可读文案（ApiError 含业务码与 requestId，便于报障）。 */
 function describeError(error: unknown): string {
@@ -268,44 +291,24 @@ onMounted(async () => {
 
 <template>
   <section class="page">
-    <header class="hero">
+    <header class="hero hero-bar">
       <div class="hero-copy">
-        <span class="hero-eyebrow">工作台</span>
-        <h1 class="hero-title">
-          欢迎回来<span v-if="displayName">，{{ displayName }}</span>
-        </h1>
-        <p class="hero-sub">
-          简历 → 确认事实 → 职位 → 匹配 → 审查报告。所有数字来自服务端真实统计。
-        </p>
-        <div class="hero-actions">
-          <el-button type="primary" @click="router.push('/resumes')">
-            <AppIcon name="upload" :size="16" class="btn-icon" />
-            上传简历
-          </el-button>
-          <el-button @click="router.push('/jobs')">
-            <AppIcon name="plus" :size="16" class="btn-icon" />
-            添加职位
-          </el-button>
-          <el-button text type="primary" @click="router.push('/matches')">
-            发起匹配
-            <AppIcon name="arrow" :size="14" class="btn-icon-right" />
-          </el-button>
-        </div>
+        <h1 class="hero-title">欢迎回来<span v-if="displayName">，{{ displayName }}</span></h1>
+        <p class="hero-next" v-if="nextStep">{{ nextStep }}</p>
       </div>
-
-      <div class="hero-orbit" aria-hidden="true">
-        <div class="orbit-card orbit-card-a">
-          <AppIcon name="resume" :size="20" />
-          <span>简历</span>
-        </div>
-        <div class="orbit-card orbit-card-b">
-          <AppIcon name="matches" :size="20" />
-          <span>匹配</span>
-        </div>
-        <div class="orbit-card orbit-card-c">
-          <AppIcon name="reviews" :size="20" />
-          <span>复核</span>
-        </div>
+      <div class="hero-actions">
+        <el-button type="primary" @click="router.push('/resumes')">
+          <AppIcon name="upload" :size="16" class="btn-icon" />
+          上传简历
+        </el-button>
+        <el-button @click="router.push('/jobs')">
+          <AppIcon name="plus" :size="16" class="btn-icon" />
+          添加职位
+        </el-button>
+        <el-button text type="primary" @click="router.push('/matches')">
+          发起匹配
+          <AppIcon name="arrow" :size="14" class="btn-icon-right" />
+        </el-button>
       </div>
     </header>
 
@@ -337,16 +340,14 @@ onMounted(async () => {
 
       <div class="flow-grid" v-loading="loading">
         <el-card
-          v-for="card in workflowCards"
+          v-for="card in mainFlowCards"
           :key="card.path"
           shadow="hover"
-          class="flow-card"
+          class="flow-card flow-step-card"
           @click="router.push(card.path)"
         >
           <div class="flow-card-body">
-            <div class="flow-icon">
-              <AppIcon :name="card.icon" :size="22" />
-            </div>
+            <span class="flow-step">{{ card.step }}</span>
             <div class="flow-meta">
               <div class="flow-top">
                 <span class="flow-label">{{ card.label }}</span>
@@ -363,6 +364,11 @@ onMounted(async () => {
         </el-card>
       </div>
 
+      <div class="assist-row">
+        <el-button v-for="card in assistCards" :key="card.path" text type="primary"
+          @click="router.push(card.path)">{{ card.label }} →</el-button>
+      </div>
+
       <!-- E.11 / E11-1：职位工作台概览 -->
       <el-card shadow="never" class="page-card">
         <template #header>
@@ -373,7 +379,7 @@ onMounted(async () => {
         </template>
 
         <el-alert v-if="dashboardError" type="warning" :closable="false" show-icon
-          :title="dashboardError" description="数字无法获取时不显示猜测值；可点击右上角刷新重试。" />
+          :title="dashboardError" description="点击右上角刷新重试。" />
 
         <div v-else class="stat-grid">
           <div class="stat stat-clickable" role="button" tabindex="0" title="打开职位管理"
@@ -392,6 +398,9 @@ onMounted(async () => {
             @click="router.push('/matches')" @keydown.enter="router.push('/matches')">
             <div class="stat-number">{{ dashboard?.jobMatched ?? '—' }}</div>
             <div class="stat-label">已有匹配结果</div>
+            <div class="stat-bar" v-if="matchCoveragePct !== null">
+              <span :style="{ width: matchCoveragePct + '%' }"></span>
+            </div>
             <div class="stat-note">
               {{ matchedCoverageText ? `覆盖 ${matchedCoverageText} 个职位` : '去重后的职位数' }}
             </div>
@@ -400,19 +409,21 @@ onMounted(async () => {
             @click="router.push('/matches')" @keydown.enter="router.push('/matches')">
             <div class="stat-number">{{ dashboard?.jobHighMatch ?? '—' }}</div>
             <div class="stat-label">高匹配职位</div>
-            <div class="stat-note">{{ highMatchRuleText || '口径由后端定义' }}</div>
+            <div class="stat-bar" v-if="highMatchPct !== null">
+              <span :style="{ width: highMatchPct + '%' }"></span>
+            </div>
+            <div class="stat-note">{{ highMatchRuleText || '高匹配标准' }}</div>
           </div>
-          <div class="stat stat-clickable" role="button" tabindex="0" title="打开申请跟踪"
-            @click="router.push('/applications')" @keydown.enter="router.push('/applications')">
-            <div class="stat-number">{{ dashboard?.applicationDraft ?? '—' }}</div>
-            <div class="stat-label">待处理材料</div>
-            <div class="stat-note">草稿状态的申请</div>
+          <div class="stat stat-clickable" role="button" tabindex="0" title="打开事实库"
+            @click="router.push('/claims')" @keydown.enter="router.push('/claims')">
+            <div class="stat-number">{{ claimConfirmPct === null ? '—' : claimConfirmPct + '%' }}</div>
+            <div class="stat-label">事实确认进度</div>
+            <div class="stat-bar" v-if="claimConfirmPct !== null">
+              <span :style="{ width: claimConfirmPct + '%' }"></span>
+            </div>
+            <div class="stat-note">已确认事实占比</div>
           </div>
         </div>
-
-        <el-alert class="mt8" type="info" :closable="false" show-icon
-          title="“待查看职位”暂无统计口径"
-          description="正式数据模型未记录“是否已查看过职位”，因此这里不显示该数字（不猜测、不伪造）。" />
 
         <div class="recent-grid mt12">
           <div>
@@ -478,13 +489,13 @@ onMounted(async () => {
           </li>
           <li><b>审查报告</b>：核对每条结论的简历原文锚点与陈述证据。</li>
           <li>
-            <b>准备与审批材料</b>：从匹配结果进入申请材料（/materials），
+            <b>准备与审批材料</b>：从匹配结果进入申请材料（/applications），
             选择职位与材料类型生成草稿，核对事实引用后由你本人发起人工审批。
             <b>材料批准不等于已投递</b>。
           </li>
           <li>
             <b>自行完成外部投递</b>：本系统不登录招聘平台、不自动投递、不发送招聘消息；
-            请你在平台自行完成投递，再回到申请跟踪工作区手动记录（用户自述，未经平台验证）。
+            请你在平台自行完成投递，再回到申请与材料工作区手动记录（用户自述，未经平台验证）。
           </li>
           <li>
             <b>跟踪申请进展</b>：在 /applications 查看申请状态、审批记录与活动时间线，
@@ -492,9 +503,7 @@ onMounted(async () => {
           </li>
         </ol>
         <p class="hint">
-          说明：简历事实抽取已接入<b>确定性规则基线</b>（/resumes → 版本行"抽取事实"）；
-          真实 AI 大模型抽取为 NOT_CONFIGURED（未获模型授权前不调用外部模型）。
-          抽取出的候选只有你逐条确认后才会参与匹配，每条事实都能追溯到简历原文与确认记录。
+          事实由简历自动抽取，<b>只有你逐条确认后才会参与匹配</b>；每条事实都能追溯到简历原文。
         </p>
       </el-card>
 
@@ -765,116 +774,59 @@ onMounted(async () => {
  * ============================================================ */
 
 .hero {
-  position: relative;
-  overflow: hidden;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   justify-content: space-between;
-  gap: 28px;
-  padding: 30px 34px;
-  border-radius: 20px;
-  border: 1px solid #e4e0d6;
-  background: linear-gradient(120deg, #f0f7f4 0%, #faf9f4 48%, #fffdf9 100%);
+  gap: 20px;
+  padding: 20px 26px;
+  border-radius: 16px;
+  border: 1px solid var(--jp-border);
+  background: var(--jp-surface);
   box-shadow: var(--jp-shadow-card);
 }
 
-.hero::after {
-  content: "";
-  position: absolute;
-  right: -90px;
-  top: -140px;
-  width: 340px;
-  height: 340px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(15, 118, 110, 0.18), transparent 66%);
-  pointer-events: none;
-}
-
 .hero-copy {
-  position: relative;
-  z-index: 1;
-  max-width: 640px;
-}
-
-.hero-eyebrow {
-  display: inline-block;
-  margin-bottom: 10px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgba(15, 118, 110, 0.1);
-  color: var(--jp-primary);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  min-width: 0;
 }
 
 .hero-title {
   margin: 0;
-  font-size: 30px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: #1e2a27;
-}
-
-.hero-sub {
-  margin: 10px 0 0;
-  max-width: 560px;
-  font-size: 13.5px;
-  line-height: 1.75;
-  color: var(--jp-text-muted);
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin-top: 22px;
-}
-
-.hero-orbit {
-  position: relative;
-  z-index: 1;
-  flex: 0 0 260px;
-  min-height: 150px;
-}
-
-.orbit-card {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid #e4e0d6;
-  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.12);
-  color: var(--jp-primary);
-  font-size: 12.5px;
-  font-weight: 600;
-  backdrop-filter: blur(6px);
-}
-
-.orbit-card span {
   color: var(--jp-text);
 }
 
-.orbit-card-a {
-  top: 8px;
-  left: 0;
-  transform: rotate(-4deg);
+.hero-next {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--jp-primary);
 }
 
-.orbit-card-b {
-  top: 58px;
-  right: 6px;
-  transform: rotate(3deg);
+.hero-actions {
+  flex-shrink: 0;
+  margin-top: 0;
 }
 
-.orbit-card-c {
-  bottom: 4px;
-  left: 46px;
-  transform: rotate(-2deg);
+.flow-step {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--jp-primary-soft);
+  color: var(--jp-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.assist-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: -4px;
 }
 
 .flow-icon {
@@ -977,6 +929,22 @@ onMounted(async () => {
   color: var(--jp-text-muted);
 }
 
+.stat-bar {
+  margin-top: 8px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--jp-primary-soft);
+  overflow: hidden;
+}
+
+.stat-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--jp-primary);
+  transition: width 0.3s ease;
+}
+
 .flow-steps {
   counter-reset: step;
   margin: 0;
@@ -1028,12 +996,6 @@ onMounted(async () => {
   border-radius: 10px;
   background: #fbf9f4;
   border: 1px solid var(--jp-border);
-}
-
-@media (max-width: 1000px) {
-  .hero-orbit {
-    display: none;
-  }
 }
 
 @media (max-width: 768px) {

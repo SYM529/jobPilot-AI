@@ -7,7 +7,15 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     port: 5173,
-    strictPort: true
+    strictPort: true,
+    // 本地开发代理：/api 转发到已运行的 Spring Boot（8081），避免 dev server 上没有后端路由。
+    // 生产构建不使用此配置，对外仍由 Nginx 统一代理。
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8081',
+        changeOrigin: true
+      }
+    }
   },
   build: {
     outDir: 'dist',
