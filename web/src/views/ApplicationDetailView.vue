@@ -137,6 +137,19 @@ const reportAppliedAt = ref<Date | null>(null)
 const reporting = ref(false)
 const reportNotice = ref<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null)
 
+/** 匹配判定中文文案（与匹配页口径一致）。 */
+const VERDICT_TEXT: Record<string, string> = {
+  matched: '已满足',
+  partially_matched: '部分满足',
+  not_matched: '不满足',
+  insufficient_evidence: '证据不足',
+  conflicting_evidence: '证据冲突'
+}
+function verdictText(value: string | null | undefined): string {
+  if (!value) return '—'
+  return VERDICT_TEXT[value] ?? value
+}
+
 const reportEventLabels: Record<ReportEvent, string> = {
   delivered: '报告已投递',
   completed: '报告完成',
@@ -700,7 +713,7 @@ async function saveEdit(): Promise<void> {
           <el-descriptions-item label="投递记录">
             <template v-if="detail.appliedAt">
               已投递（自述）· {{ detail.appliedAt }}
-              <el-tag size="small" type="warning">user_reported</el-tag>
+              <el-tag size="small" type="warning">本人记录</el-tag>
             </template>
             <span v-else class="hint">未记录投递</span>
           </el-descriptions-item>
@@ -793,7 +806,7 @@ async function saveEdit(): Promise<void> {
           </p>
           <p v-if="editKind === 'resume'" class="hint">
             <template v-if="latestMatch">
-              按 JD 优化：依据该职位的匹配报告（#{{ latestMatch.id }}，{{ latestMatch.verdict }}），
+              按 JD 优化：依据该职位的匹配报告（#{{ latestMatch.id }}，{{ verdictText(latestMatch.verdict) }}），
               将已确认事实按 JD 相关度重排并标注命中要求与关键词，附匹配摘要。
               <strong>事实原文逐字保留，不改写、不新增</strong>；生成后仍需人工核对与审批。
             </template>
@@ -828,14 +841,14 @@ async function saveEdit(): Promise<void> {
               <span class="mono">{{ currentVersion.contentHash }}</span>
             </el-descriptions-item>
           </el-descriptions>
-          <h4 class="section-title">完整材料正文（批准将精确绑定此版本与 content_hash）</h4>
+          <h4 class="section-title">完整材料正文（批准将精确绑定当前版本内容）</h4>
           <pre class="content-block">{{ currentVersion.content || '（空正文）' }}</pre>
           <h4 class="section-title">本版本 Claim 引用（{{ refs.length }} 条）</h4>
           <el-empty v-if="refs.length === 0"
             description="本版本没有已追溯引用（手动编辑不会伪造引用）" />
           <el-table v-else :data="refs" size="small" border>
             <el-table-column prop="bulletIndex" label="条目" width="70" />
-            <el-table-column prop="claimId" label="Claim（版本级 ID）" min-width="200" />
+            <el-table-column prop="claimId" label="事实 ID" min-width="200" />
             <el-table-column label="证据" width="160">
               <template #default="{ row }">{{ row.evidenceId ?? '—（无锚点）' }}</template>
             </el-table-column>
@@ -871,7 +884,7 @@ async function saveEdit(): Promise<void> {
       <el-card shadow="never" class="page-card">
         <template #header>事实引用记录（版本保存时定格；历史不可变）</template>
         <el-alert v-if="persistentStorage" type="info" :closable="false" show-icon class="mb8"
-          title="引用快照已持久化到数据库（JDBC 模式），服务重启后仍保留。" />
+          title="事实引用快照已保存，服务重启后仍保留。" />
         <el-alert v-else type="info" :closable="false" show-icon class="mb8"
           title="当前为内存存储模式：引用快照与版本历史会随服务重启丢失。" />
         <div v-loading="refsLoading">
@@ -879,7 +892,7 @@ async function saveEdit(): Promise<void> {
             description="本版本尚无已追溯引用。手动编辑的材料无法自动识别实际使用的 Claim——只有经生成流程（E.6-B）产出的材料会记录引用，且不会伪造。" />
           <el-table v-else :data="refs" size="small" border>
             <el-table-column prop="bulletIndex" label="条目序号" width="90" />
-            <el-table-column prop="claimId" label="Claim（版本级 ID）" min-width="200" />
+            <el-table-column prop="claimId" label="事实 ID" min-width="200" />
             <el-table-column label="证据" width="140">
               <template #default="{ row }">
                 {{ row.evidenceId ?? '—（无证据锚点）' }}
@@ -1104,7 +1117,7 @@ async function saveEdit(): Promise<void> {
               description="本版本没有已追溯的 Claim 引用（手动编辑/生成失败不会伪造引用）" />
             <el-table v-else :data="selectedRefs" size="small" border>
               <el-table-column prop="bulletIndex" label="条目序号" width="90" />
-              <el-table-column prop="claimId" label="Claim（版本级 ID）" min-width="220" />
+              <el-table-column prop="claimId" label="事实 ID" min-width="220" />
               <el-table-column label="证据" width="160">
                 <template #default="{ row }">{{ row.evidenceId ?? '—（无证据锚点）' }}</template>
               </el-table-column>
@@ -1194,7 +1207,7 @@ async function saveEdit(): Promise<void> {
           <template v-else-if="prep">
             <p class="hint">
               职位：{{ prep.jobTitle }}（{{ prep.company }}） · 匹配 #{{ prep.matchId }} ·
-              判定 {{ prep.verdict }} · 分数 {{ prep.scoreText }} ·
+              判定 {{ verdictText(prep.verdict) }} · 分数 {{ prep.scoreText }} ·
               共 {{ prep.questionCount }} 题（事实支撑 {{ prep.factBasedCount }} / 差距 {{ prep.gapCount }}）
             </p>
             <el-card v-for="(item, idx) in prep.questions" :key="item.requirementId"

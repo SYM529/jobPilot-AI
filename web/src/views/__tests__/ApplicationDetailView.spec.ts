@@ -533,7 +533,7 @@ describe('ApplicationDetailView（组件）', () => {
     expect(text).toContain('材料版本与事实引用已保存，服务重启后仍保留。')
 
     // 匹配报告与 JD 优化提示
-    expect(text).toContain('匹配报告（#7，partially_matched）')
+    expect(text).toContain('匹配报告（#7，部分满足）')
     const jdButton = buttonByText(wrapper, '按 JD 优化简历')
     expect(jdButton.attributes('disabled')).toBeUndefined()
 
