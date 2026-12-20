@@ -182,6 +182,27 @@ function resumeText(row: {
     : `${title} · v${row.resumeVersionNo}`
 }
 
+/** 解析状态中文（与简历管理页口径一致：pending / succeeded / failed）。 */
+const parseStatusLabels: Record<string, string> = {
+  pending: '待解析',
+  succeeded: '解析成功',
+  failed: '解析失败'
+}
+
+function parseStatusLabel(value: string): string {
+  return parseStatusLabels[value] ?? value
+}
+
+/** 简历版本来源中文（与简历管理页口径一致：parse → 解析，user_edit → 人工修改）。 */
+const versionSourceLabels: Record<string, string> = {
+  parse: '解析',
+  user_edit: '人工修改'
+}
+
+function versionSourceLabel(value: string): string {
+  return versionSourceLabels[value] ?? value
+}
+
 /** 段落号：1-based，且允许缺失（E.9-R2）——缺失时如实说明，不折算成 0。 */
 function paragraphText(value: number | null | undefined): string {
   return value === null || value === undefined ? '未提供段落定位（允许）' : `第 ${value} 段`
@@ -428,7 +449,7 @@ onMounted(async () => {
             <el-option
               v-for="item in resumes"
               :key="item.id"
-              :label="`${item.title}（解析：${item.parseStatus}）`"
+              :label="`${item.title}（${parseStatusLabel(item.parseStatus)}）`"
               :value="item.id"
             />
           </el-select>
@@ -447,7 +468,7 @@ onMounted(async () => {
             <el-option
               v-for="item in versions"
               :key="item.id"
-              :label="`v${item.versionNo}（${item.source}）`"
+              :label="`v${item.versionNo}（${versionSourceLabel(item.source)}）`"
               :value="item.id"
             />
           </el-select>
