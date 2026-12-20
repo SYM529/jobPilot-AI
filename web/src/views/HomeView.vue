@@ -775,9 +775,10 @@ onMounted(async () => {
 
 .hero {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px 20px;
   padding: 20px 26px;
   border-radius: 16px;
   border: 1px solid var(--jp-border);
@@ -786,6 +787,7 @@ onMounted(async () => {
 }
 
 .hero-copy {
+  flex: 1 1 240px;
   min-width: 0;
 }
 
@@ -804,8 +806,16 @@ onMounted(async () => {
 }
 
 .hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
   flex-shrink: 0;
   margin-top: 0;
+}
+
+.hero-actions .el-button + .el-button {
+  margin-left: 0;
 }
 
 .flow-step {
@@ -1000,15 +1010,23 @@ onMounted(async () => {
 
 @media (max-width: 768px) {
   .hero {
-    padding: 22px 20px;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 20px;
+    gap: 12px;
+  }
+
+  .hero-copy {
+    flex: none;
   }
 
   .hero-title {
-    font-size: 23px;
+    font-size: 20px;
+    line-height: 1.35;
   }
 
   .hero-actions {
-    margin-top: 16px;
+    margin-top: 0;
   }
 
   .flow-card-body {
