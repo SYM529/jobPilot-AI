@@ -52,7 +52,8 @@
             >
               简历版本 #{{ resumeVersionFilter }} 的事实
             </el-tag>
-            <el-select v-model="statusFilter" size="small" style="width: 140px" @change="reload">
+            <el-select v-model="statusFilter" size="small" placeholder="全部状态"
+              style="width: 140px" @change="reload">
               <el-option label="全部状态" value="" />
               <el-option label="待确认（候选）" value="needs_review" />
               <el-option label="已确认" value="verified" />
