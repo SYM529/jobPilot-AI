@@ -173,7 +173,7 @@
           show-icon
           title="已拒绝：拒绝是终态，系统不会为它创建任何证据。要修改请新建版本。" />
 
-        <el-descriptions :column="2" border size="small" class="block">
+        <el-descriptions :column="isNarrow ? 1 : 2" border size="small" class="block">
           <el-descriptions-item label="内容" :span="2">{{ detail.claim.claimText }}</el-descriptions-item>
           <el-descriptions-item label="事实 ID">
             <span class="mono small">{{ detail.claim.claimId }}</span>
@@ -557,6 +557,8 @@ import { ElMessageBox } from 'element-plus'
 
 import { ApiError } from '../api/errors'
 import { createReview } from '../api/reviews'
+import { useIsNarrow } from '../composables/useIsNarrow'
+import { formatDateTime } from '../utils/datetime'
 import {
   batchReviewClaims,
   confirmClaim,
@@ -578,6 +580,8 @@ import {
 } from '../api/claims'
 
 const items = ref<ClaimItem[]>([])
+/** 窄屏时 el-descriptions 降为单列，避免标签被挤成竖排。 */
+const isNarrow = useIsNarrow()
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(20)
@@ -696,7 +700,7 @@ function statusTag(value: string): 'success' | 'warning' | 'info' | 'danger' {
 }
 
 function formatTime(value: string | null): string {
-  return value ? value.replace('T', ' ').replace('Z', '').slice(0, 19) : '—'
+  return formatDateTime(value)
 }
 
 function statusOf(value: ClaimDetail): string {

@@ -12,8 +12,11 @@ import { useRoute } from 'vue-router'
 
 import { ApiError } from '../api/errors'
 import { getReview, submitReview, type ReviewConclusion, type ReviewDetail } from '../api/reviews'
+import { useIsNarrow } from '../composables/useIsNarrow'
 
 const route = useRoute()
+/** 窄屏时 el-descriptions 降为单列，避免标签被挤成竖排。 */
+const isNarrow = useIsNarrow()
 const taskId = ref<number | null>(null)
 
 const detail = ref<ReviewDetail | null>(null)
@@ -116,7 +119,7 @@ onMounted(() => {
         </p>
       </header>
 
-      <el-descriptions :column="2" border>
+      <el-descriptions :column="isNarrow ? 1 : 2" border>
         <el-descriptions-item label="状态">{{ statusText(detail.task.status) }}</el-descriptions-item>
         <el-descriptions-item label="复核版本">
           <span class="mono">v{{ detail.task.revision }}</span>

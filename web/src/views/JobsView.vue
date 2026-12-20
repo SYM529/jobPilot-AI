@@ -806,7 +806,9 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
           </el-table-column>
           <el-table-column prop="sourceRef" label="来源引用" min-width="180" />
           <el-table-column prop="versionNo" label="版本" width="70" />
-          <el-table-column prop="changedAt" label="变更时间" width="200" />
+          <el-table-column prop="changedAt" label="变更时间" width="200">
+            <template #default="{ row }">{{ formatTime(row.changedAt) }}</template>
+          </el-table-column>
         </el-table>
         <p class="hint">
           本页所有字段均由你输入（来源类型固定为“用户输入”）；系统不接入招聘平台，

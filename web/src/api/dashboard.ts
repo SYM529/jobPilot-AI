@@ -26,7 +26,7 @@ export interface DashboardSummary {
 
 /** 口径标识 → 中文说明（后端改口径时只需改这里一处文案）。 */
 export const highMatchRuleLabels: Record<string, string> = {
-  latest_match_verdict_matched: '每个职位最近一次匹配的整体判定为 matched'
+  latest_match_verdict_matched: '每个职位最近一次匹配的判定为「已满足」'
 }
 
 /** 当前用户的工作台计数。 */

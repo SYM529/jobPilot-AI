@@ -162,7 +162,7 @@ describe('ApprovalPanel（组件）', () => {
     expect(text).toContain('旧版本')
     expect(text).toContain('aaaaaaaaaaaa…')
     expect(text).toContain('不自动过期')
-    expect(text).toContain('2026-12-20T00:00:00')
+    expect(text).toContain(new Date('2026-12-20T00:00:00').toLocaleString())
     expect(text).toContain('是（与当前版本一致）')
     expect(text).toContain('否：已被当前版本取代')
 
@@ -391,8 +391,8 @@ describe('ApprovalPanel（组件）', () => {
     expect(text).toContain('发起批准')
     expect(text).toContain('作废/撤销')
     expect(text).toContain('用户撤销')
-    expect(text).toContain('2026-12-15T11:00:00')
-    expect(text).toContain('2026-12-15T12:00:00')
+    expect(text).toContain(new Date('2026-12-15T11:00:00').toLocaleString())
+    expect(text).toContain(new Date('2026-12-15T12:00:00').toLocaleString())
   })
 
   it('审计弹窗：空记录显示空态；加载失败展示错误文案', async () => {

@@ -14,6 +14,7 @@ import {
   type ApprovalView
 } from '../api/approvals'
 import { kindLabels, type ApplicationVersionView } from '../api/applications'
+import { formatDateTime } from '../utils/datetime'
 
 /**
  * 申请材料人工审批区域（E.6-D）。
@@ -321,9 +322,11 @@ function hashPrefix(hash: string | null): string {
           <template #default="{ row }">{{ hashPrefix(row.contentHash) }}</template>
         </el-table-column>
         <el-table-column label="有效期" width="180">
-          <template #default="{ row }">{{ row.expiresAt ?? '不自动过期' }}</template>
+          <template #default="{ row }">{{ row.expiresAt ? formatDateTime(row.expiresAt) : '不自动过期' }}</template>
         </el-table-column>
-        <el-table-column prop="approvedAt" label="批准时间" width="200" />
+        <el-table-column label="批准时间" width="200">
+          <template #default="{ row }">{{ formatDateTime(row.approvedAt) }}</template>
+        </el-table-column>
         <el-table-column label="可授权当前内容？" min-width="170">
           <template #default="{ row }">
             <template v-if="row.status !== 'approved'">—（非有效批准）</template>
@@ -361,7 +364,9 @@ function hashPrefix(hash: string | null): string {
           <el-table-column label="动作" width="120">
             <template #default="{ row }">{{ auditActionLabels[row.action] ?? row.action }}</template>
           </el-table-column>
-          <el-table-column prop="at" label="时间" width="200" />
+          <el-table-column label="时间" width="200">
+            <template #default="{ row }">{{ formatDateTime(row.at) }}</template>
+          </el-table-column>
           <el-table-column label="原因" min-width="160">
             <template #default="{ row }">{{ row.reason ?? '—' }}</template>
           </el-table-column>

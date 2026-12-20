@@ -47,6 +47,8 @@ import { listJobs, type JobSummary } from '../api/jobs'
 import { listMatches, type MatchSummary } from '../api/matches'
 import ApprovalPanel from '../components/ApprovalPanel.vue'
 import VerificationPanel from '../components/VerificationPanel.vue'
+import { useIsNarrow } from '../composables/useIsNarrow'
+import { formatDateTime } from '../utils/datetime'
 
 /**
  * 申请详情（E.6-A；E.10-C / N-6 增加材料版本审查；E.15 增加材料工作区）。
@@ -73,6 +75,8 @@ const detail = ref<ApplicationDetail | null>(null)
 
 /** 服务端当前存储模式：jdbc 时版本/引用/审批已落库，内存警示不再适用。 */
 const persistentStorage = computed(() => detail.value?.persistenceMode === 'jdbc')
+/** 窄屏（≤768px）时 el-descriptions 降为单列，避免标签被挤成竖排。 */
+const isNarrow = useIsNarrow()
 const versions = ref<ApplicationVersionView[]>([])
 const refs = ref<GenerationRefView[]>([])
 const refsLoading = ref(false)
@@ -155,6 +159,79 @@ const reportEventLabels: Record<ReportEvent, string> = {
   completed: '报告完成',
   failed: '报告失败',
   withdrawn: '撤回申请'
+}
+
+/** 申请来源中文（manual → 手动录入，user_reported → 用户自述）。 */
+const sourceLabels: Record<string, string> = {
+  manual: '手动录入',
+  user_reported: '用户自述'
+}
+
+/** 时间线进展事件（event=…）中文。 */
+const PROGRESS_EVENT_TEXT: Record<string, string> = {
+  delivered: '已投递',
+  completed: '已完成',
+  failed: '已失败',
+  withdrawn: '撤回'
+}
+
+/** 生成方式（generator 标识）中文；未识别的标识原样展示。 */
+function generatorText(value: string): string {
+  if (value.includes('local-template')) return '本地规则模板'
+  if (value.includes('jd-tailored')) return 'JD 优化规则模板'
+  if (value === 'manual-create') return '手动创建'
+  if (value === 'manual-edit') return '手动编辑'
+  return value
+}
+
+/** 审批审计原因（reason 标识）中文；未识别的原样展示。 */
+const APPROVAL_REASON_TEXT: Record<string, string> = {
+  expired: '已过期',
+  content_mismatch: '内容不一致',
+  superseded_by_new_approval: '被新批准取代'
+}
+
+/** 时间线事件标题里的英文类别（如「材料版本 v1（resume）」）→ 中文。 */
+function timelineLabelText(label: string): string {
+  return label.replace(/（(resume|cover|greeting|reply)）/g, (_match, kind: string) =>
+    `（${kindLabels[kind] ?? kind}）`
+  )
+}
+
+/** 时间线事件说明：把服务端返回的技术串翻成白话；未命中的原样保留，不丢信息。 */
+function timelineDetailText(detail: string | null): string {
+  if (!detail) return ''
+  const raw = detail.trim()
+  // 进展审计摘要：event=delivered;status=drafted->drafted;source=user_reported
+  const progress = /^event=([a-z_]+);status=([a-z_>-]+);source=([a-z_]+)$/.exec(raw)
+  if (progress) {
+    const eventText = PROGRESS_EVENT_TEXT[progress[1]] ?? progress[1]
+    const statusPath = progress[2]
+      .split('->')
+      .map((part) => statusLabels[part] ?? part)
+      .join(' → ')
+    const sourceText = sourceLabels[progress[3]] ?? progress[3]
+    return `记录为「${eventText}」 · 申请状态：${statusPath} · 来源：${sourceText}`
+  }
+  // 申请创建：来源 manual
+  const created = /^来源 ([a-z_]+)$/.exec(raw)
+  if (created) return `来源：${sourceLabels[created[1]] ?? created[1]}`
+  // 材料版本：原因 create · generator manual-create
+  const version = /^原因 ([a-z_]+)(?: · generator (.+))?$/.exec(raw)
+  if (version) {
+    const cause = causeLabels[version[1]] ?? version[1]
+    return version[2]
+      ? `原因：${cause} · 生成方式：${generatorText(version[2])}`
+      : `原因：${cause}`
+  }
+  // 审批审计：审批 #1 · 材料版本 v1 · reason
+  const approval = /^审批 #(\d+) · 材料版本 v(\d+)(?: · (.+))?$/.exec(raw)
+  if (approval) {
+    const reason = approval[3] ? (APPROVAL_REASON_TEXT[approval[3]] ?? approval[3]) : null
+    return `审批 #${approval[1]} · 材料版本 v${approval[2]}` + (reason ? ` · ${reason}` : '')
+  }
+  // 派生事件里的英文技术标记
+  return raw.replace(/（user_reported）/g, '')
 }
 
 const applicationId = computed(() => {
@@ -698,7 +775,7 @@ async function saveEdit(): Promise<void> {
             <el-tag size="small">{{ statusLabels[detail.status] ?? detail.status }}</el-tag>
           </div>
         </template>
-        <el-descriptions :column="2" border size="small">
+        <el-descriptions :column="isNarrow ? 1 : 2" border size="small">
           <el-descriptions-item label="Application ID">#{{ detail.id }}</el-descriptions-item>
           <el-descriptions-item label="关联职位">{{ jobInfo }}（职位 #{{ detail.jobId }}）</el-descriptions-item>
           <el-descriptions-item label="关联简历版本">
@@ -708,11 +785,11 @@ async function saveEdit(): Promise<void> {
             <el-button link type="primary" size="small"
               @click="router.push('/matches')">前往匹配页查看</el-button>
           </el-descriptions-item>
-          <el-descriptions-item label="来源">{{ detail.source }}</el-descriptions-item>
+          <el-descriptions-item label="来源">{{ sourceLabels[detail.source] ?? detail.source }}</el-descriptions-item>
           <!-- E16-3/E16-9：投递记录与来源是独立维度；来源为空显示"来源未记录"，不推断 -->
           <el-descriptions-item label="投递记录">
             <template v-if="detail.appliedAt">
-              已投递（自述）· {{ detail.appliedAt }}
+              已投递（自述）· {{ formatDateTime(detail.appliedAt) }}
               <el-tag size="small" type="warning">本人记录</el-tag>
             </template>
             <span v-else class="hint">未记录投递</span>
@@ -828,7 +905,7 @@ async function saveEdit(): Promise<void> {
         <el-alert v-if="pointerError" type="warning" :closable="false" show-icon
           title="当前版本指针加载失败，无法判定可审批版本" :description="pointerError" />
         <template v-else-if="currentVersion">
-          <el-descriptions :column="2" border size="small">
+          <el-descriptions :column="isNarrow ? 1 : 2" border size="small">
             <el-descriptions-item label="Application ID">#{{ detail.id }}</el-descriptions-item>
             <el-descriptions-item label="职位">{{ jobInfo }}（#{{ detail.jobId }}）</el-descriptions-item>
             <el-descriptions-item label="材料类型">
@@ -939,7 +1016,9 @@ async function saveEdit(): Promise<void> {
           <el-table-column prop="generator" label="生成器" width="170" show-overflow-tooltip>
             <template #default="{ row }">{{ row.generator ?? '—' }}</template>
           </el-table-column>
-          <el-table-column prop="createdAt" label="创建时间" width="190" />
+          <el-table-column prop="createdAt" label="创建时间" width="190">
+            <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+          </el-table-column>
           <el-table-column label="操作" width="110">
             <template #default="{ row }">
               <el-button size="small" link type="primary" @click="openVersion(row)">查看正文</el-button>
@@ -966,20 +1045,20 @@ async function saveEdit(): Promise<void> {
           <el-empty v-if="timeline.length === 0" description="还没有活动记录" />
           <el-timeline v-else>
             <el-timeline-item v-for="(event, index) in timeline" :key="index"
-              :timestamp="event.time" placement="top">
+              :timestamp="formatDateTime(event.time)" placement="top">
               <div class="timeline-head">
-                <strong>{{ event.label }}</strong>
+                <strong>{{ timelineLabelText(event.label) }}</strong>
                 <el-tag size="small" :type="timelineSourceTagType(event.source)">
                   {{ event.source === 'user_reported' ? '用户自述' : '系统记录' }}
                 </el-tag>
                 <el-tag v-if="event.derived" size="small" type="warning">由当前记录派生</el-tag>
               </div>
-              <p v-if="event.detail" class="hint">{{ event.detail }}</p>
+              <p v-if="event.detail" class="hint">{{ timelineDetailText(event.detail) }}</p>
             </el-timeline-item>
           </el-timeline>
           <p class="hint mt8">
-            时间线只展示真实发生的记录：系统记录（创建 / 材料版本 / 审批审计）与用户自述
-            （user_reported）分开展示；不会把审批事件解释成招聘平台事件，也不会把不存在的事件补成历史。
+            时间线只展示真实发生的记录：系统记录（创建 / 材料版本 / 审批审计）与用户自述分开展示；
+            不会把审批事件解释成招聘平台事件，也不会把不存在的事件补成历史。
             「由当前记录派生」表示进展审计不可用{{ persistentStorage ? '' : '（内存承载、重启丢失）' }}，事件由申请当前真实记录生成。
           </p>
         </div>
@@ -987,10 +1066,10 @@ async function saveEdit(): Promise<void> {
 
       <!-- E16-4：用户手动记录进展（全部为 user_reported 自述；终态保护由后端保证） -->
       <el-card shadow="never" class="page-card">
-        <template #header>手动记录申请进展（用户自述，user_reported）</template>
+        <template #header>手动记录申请进展（用户自述）</template>
         <el-alert type="warning" :closable="false" show-icon class="mb8"
           title="以下为你自己记录的进展，未经平台验证"
-          description="记录已投递不等于平台确认投递；报告完成 / 失败 / 撤回只写入本申请的自述记录，不会自动登录招聘平台、不会自动投递、不会发送任何消息。终态（completed / failed / withdrawn）后不能再变更，撤回需要二次确认。" />
+          description="记录已投递不等于平台确认投递；报告完成 / 失败 / 撤回只写入本申请的自述记录，不会自动登录招聘平台、不会自动投递、不会发送任何消息。终态（已完成 / 已失败 / 撤回）后不能再变更，撤回需要二次确认。" />
         <el-radio-group v-model="reportEvent">
           <el-radio-button value="delivered">已投递</el-radio-button>
           <el-radio-button value="completed">已完成</el-radio-button>
@@ -1020,8 +1099,7 @@ async function saveEdit(): Promise<void> {
         <el-alert v-if="reportNotice" class="mt8" :type="reportNotice.type" :closable="false"
           show-icon :title="reportNotice.text" />
         <p class="hint mt8">
-          记录只保存到本申请（后端校验归属）；来源由服务端固定写 user_reported——
-          前端无法（也不允许）把用户自述标记为平台验证（platform_verified 只有真实验证流程才能写入，当前不存在）。
+          记录只保存到本申请；来源由服务端固定为用户自述，前端无法标记为平台验证。
         </p>
       </el-card>
 
@@ -1034,7 +1112,7 @@ async function saveEdit(): Promise<void> {
           <el-alert v-if="versionError" type="error" :closable="false" show-icon
             title="版本详情加载失败" :description="versionError" />
           <template v-if="selectedVersion">
-            <el-descriptions :column="2" border size="small">
+            <el-descriptions :column="isNarrow ? 1 : 2" border size="small">
               <el-descriptions-item label="版本号">v{{ selectedVersion.versionNo }}</el-descriptions-item>
               <el-descriptions-item label="材料类型">
                 {{ kindLabels[selectedVersion.kind] ?? selectedVersion.kind }}
@@ -1045,7 +1123,7 @@ async function saveEdit(): Promise<void> {
               <el-descriptions-item label="生成器">
                 {{ selectedVersion.generator ?? '—' }}
               </el-descriptions-item>
-              <el-descriptions-item label="创建时间">{{ selectedVersion.createdAt }}</el-descriptions-item>
+              <el-descriptions-item label="创建时间">{{ formatDateTime(selectedVersion.createdAt) }}</el-descriptions-item>
               <el-descriptions-item label="内容哈希">
                 <span class="mono">{{ selectedVersion.contentHash }}</span>
               </el-descriptions-item>

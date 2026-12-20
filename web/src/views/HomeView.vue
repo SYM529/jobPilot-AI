@@ -13,6 +13,7 @@ import { listMatches, type MatchSummary } from '../api/matches'
 import { getDashboardSummary, highMatchRuleLabels, type DashboardSummary } from '../api/dashboard'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import { formatDateTime } from '../utils/datetime'
 
 /**
  * 工作台（E.5-A）：核心业务闭环的入口。
@@ -23,6 +24,35 @@ import AppIcon from '../components/AppIcon.vue'
 const appStore = useAppStore()
 const router = useRouter()
 const authStore = useAuthStore()
+
+/** 后端健康/就绪状态中文（UP → 正常，READY → 就绪，DOWN → 异常）。 */
+function healthStatusText(value: string): string {
+  if (value === 'UP') return '正常'
+  if (value === 'READY') return '就绪'
+  if (value === 'DOWN') return '异常'
+  return value
+}
+
+/** 就绪检查项名称中文（database → 数据库，ai → AI 服务）。 */
+function checkNameText(name: string): string {
+  if (name === 'database') return '数据库'
+  if (name === 'ai') return 'AI 服务'
+  return name
+}
+
+/** 就绪检查项状态中文（UP → 正常，其它 → 异常）。 */
+function checkStatusText(status: string): string {
+  return status === 'UP' ? '正常' : '异常'
+}
+
+/** 匹配判定中文（与匹配页口径一致）。 */
+const VERDICT_TEXT: Record<string, string> = {
+  matched: '已满足',
+  partially_matched: '部分满足',
+  not_matched: '不满足',
+  insufficient_evidence: '证据不足',
+  conflicting_evidence: '证据冲突'
+}
 
 const loading = ref(false)
 /**
@@ -439,7 +469,7 @@ onMounted(async () => {
               <li v-for="job in recentJobs" :key="job.id" @click="router.push(`/jobs/${job.id}`)">
                 <span class="recent-title">{{ job.title }}</span>
                 <span class="recent-meta">{{ job.company }} · {{ job.location ?? '地点未填' }}</span>
-                <span class="recent-time">{{ job.updatedAt }}</span>
+                <span class="recent-time">{{ formatDateTime(job.updatedAt) }}</span>
               </li>
             </ul>
           </div>
@@ -458,9 +488,10 @@ onMounted(async () => {
                 @click="router.push(`/jobs/${match.jobId}`)">
                 <span class="recent-title">职位 #{{ match.jobId }} · 匹配报告</span>
                 <span class="recent-meta">
-                  分数 {{ match.scoreTotal ?? '—' }} · {{ match.verdict }}
+                  分数 {{ match.scoreTotal ?? '—' }} ·
+                  {{ VERDICT_TEXT[match.verdict] ?? match.verdict }}
                 </span>
-                <span class="recent-time">{{ match.createdAt }}</span>
+                <span class="recent-time">{{ formatDateTime(match.createdAt) }}</span>
               </li>
             </ul>
           </div>
@@ -514,17 +545,17 @@ onMounted(async () => {
           </div>
         </template>
         <el-descriptions v-if="health" :column="1" border size="small" class="health-desc">
-          <el-descriptions-item label="状态">{{ health.status }}</el-descriptions-item>
+          <el-descriptions-item label="状态">{{ healthStatusText(health.status) }}</el-descriptions-item>
           <el-descriptions-item label="服务名">{{ health.service }}</el-descriptions-item>
-          <el-descriptions-item label="服务端时间（UTC）">{{ health.time }}</el-descriptions-item>
+          <el-descriptions-item label="服务端时间">{{ formatDateTime(health.time) }}</el-descriptions-item>
         </el-descriptions>
         <el-descriptions v-if="readiness" :column="1" border size="small" class="mt8 health-desc">
-          <el-descriptions-item label="就绪状态">{{ readiness.status }}</el-descriptions-item>
-          <el-descriptions-item label="检查时间（UTC）">{{ readiness.checkedAt }}</el-descriptions-item>
+          <el-descriptions-item label="就绪状态">{{ healthStatusText(readiness.status) }}</el-descriptions-item>
+          <el-descriptions-item label="检查时间">{{ formatDateTime(readiness.checkedAt) }}</el-descriptions-item>
           <el-descriptions-item v-for="check in readiness.checks" :key="check.name"
-            :label="check.name">
+            :label="checkNameText(check.name)">
             <el-tag :type="check.status === 'UP' ? 'success' : 'danger'" size="small">
-              {{ check.status }}
+              {{ checkStatusText(check.status) }}
             </el-tag>
             <span v-if="check.detail"> — {{ check.detail }}</span>
           </el-descriptions-item>
@@ -540,7 +571,7 @@ onMounted(async () => {
           title="无法获取后端状态"
           :description="errorText"
         />
-        <p v-else class="hint">加载中…</p>
+        <p v-else-if="!health && !readiness" class="hint">加载中…</p>
       </el-card>
     </template>
   </section>

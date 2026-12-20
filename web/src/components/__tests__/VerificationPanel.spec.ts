@@ -89,7 +89,7 @@ describe('VerificationPanel（组件）', () => {
     expect(text).toContain('已通过（passed）')
     expect(text).toContain('v4 · 简历材料')
     expect(text).toContain('内容哈希 bbbbbbbbbbbbbbbb…')
-    expect(text).toContain('核验时间 2026-12-19T10:00:00')
+    expect(text).toContain('核验时间 ' + new Date('2026-12-19T10:00:00').toLocaleString())
     expect(text).toContain('程序检查无阻断错误，语义审查无必须修复项，且没有无引用事实行。')
 
     expect(text).toContain('程序检查（确定性代码）')

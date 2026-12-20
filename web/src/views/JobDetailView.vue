@@ -13,6 +13,7 @@ import {
   type MatchRequirement
 } from '../api/matches'
 import { ensureApplicationForJob } from '../api/applications'
+import { useIsNarrow } from '../composables/useIsNarrow'
 
 /**
  * 职位详情与匹配结果（E.11 / E11-4、E11-5）。
@@ -32,6 +33,8 @@ import { ensureApplicationForJob } from '../api/applications'
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+/** 窄屏时 el-descriptions 降为单列，避免标签被挤成竖排。 */
+const isNarrow = useIsNarrow()
 
 type PageState = 'loading' | 'ready' | 'unauthenticated' | 'notfound' | 'error'
 const pageState = ref<PageState>('loading')
@@ -308,7 +311,7 @@ async function startMaterialFlow(): Promise<void> {
         <el-alert v-if="linkNotice" :type="linkNotice.type" :closable="false" show-icon
           :title="linkNotice.text" class="mb8" />
 
-        <el-descriptions :column="2" border size="small">
+        <el-descriptions :column="isNarrow ? 1 : 2" border size="small">
           <el-descriptions-item label="公司">{{ job.company }}</el-descriptions-item>
           <el-descriptions-item label="工作地点">{{ job.location ?? '—' }}</el-descriptions-item>
           <el-descriptions-item label="薪资">{{ job.salaryText ?? '—' }}</el-descriptions-item>

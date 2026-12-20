@@ -21,6 +21,7 @@ import {
   type MaterialOverview
 } from '../api/applications'
 import { listJobs, type JobSummary } from '../api/jobs'
+import { formatDateTime } from '../utils/datetime'
 
 /**
  * 申请工作台列表（E.6-A；E.15 / E15-1、E15-2 增加材料工作区维度）。
@@ -295,7 +296,7 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
           <el-table-column label="投递记录（自述）" width="200">
             <template #default="{ row }">
               <template v-if="overviewOf(row.id)?.appliedAt">
-                {{ overviewOf(row.id)!.appliedAt }}
+                {{ formatDateTime(overviewOf(row.id)!.appliedAt) }}
                 <div class="hint">
                   {{ completionSourceText(overviewOf(row.id)!.completionSource) }}
                 </div>
@@ -303,7 +304,9 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
               <span v-else class="hint">未记录投递</span>
             </template>
           </el-table-column>
-          <el-table-column prop="updatedAt" label="最近更新" width="200" />
+          <el-table-column prop="updatedAt" label="最近更新" width="200">
+            <template #default="{ row }">{{ formatDateTime(row.updatedAt) }}</template>
+          </el-table-column>
           <el-table-column label="操作" width="90">
             <template #default="{ row }">
               <el-button size="small" link type="primary"

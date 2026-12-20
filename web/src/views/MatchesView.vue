@@ -23,6 +23,7 @@ import {
 } from '../api/matches'
 import { ApiError } from '../api/errors'
 import { ensureApplicationForJob } from '../api/applications'
+import { formatDateTime } from '../utils/datetime'
 import {
   getEvidenceLocation,
   locationFailureText,
@@ -527,7 +528,7 @@ onMounted(async () => {
         职位：<strong>{{ jobTitleText(report) }}</strong>
         · 简历：<strong>{{ report.resumeTitle ?? '简历版本 #' + report.resumeVersionId }}</strong>
         （v{{ report.report.resumeVersionNo }}）
-        · 生成时间 {{ report.createdAt }}
+        · 生成时间 {{ formatDateTime(report.createdAt) }}
       </p>
 
       <div class="score-row">
@@ -571,7 +572,7 @@ onMounted(async () => {
             </span>
           </p>
           <p class="subtle small">
-            职位快照：{{ report.report.jobUpdatedAt }}
+            职位快照：{{ formatDateTime(report.report.jobUpdatedAt) }}
             <template v-if="report.report.jdTextHash">
               （JD 摘要 {{ report.report.jdTextHash.slice(0, 12) }}…）
             </template>
@@ -723,7 +724,9 @@ onMounted(async () => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="createdAt" label="创建时间" min-width="180" />
+        <el-table-column prop="createdAt" label="创建时间" min-width="180">
+          <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
             <el-button link type="primary" @click="openHistory(row)">查看</el-button>

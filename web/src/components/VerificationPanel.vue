@@ -13,6 +13,7 @@ import {
   type VerificationIssue,
   type VerificationReport
 } from '../api/applications'
+import { formatDateTime } from '../utils/datetime'
 
 /**
  * 材料核验面板（Verifier 三态，只读）。
@@ -102,7 +103,7 @@ function statusDescription(status: string): string {
         <span class="vp-meta">
           v{{ versionNo }} · {{ kindLabels[kind] ?? kind }}
           <template v-if="report">
-            · 内容哈希 {{ report.contentHash.slice(0, 16) }}… · 核验时间 {{ report.verifiedAt }}
+            · 内容哈希 {{ report.contentHash.slice(0, 16) }}… · 核验时间 {{ formatDateTime(report.verifiedAt) }}
           </template>
         </span>
       </div>
