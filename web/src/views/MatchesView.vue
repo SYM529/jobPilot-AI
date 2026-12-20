@@ -116,6 +116,13 @@ const verdictLabels: Record<string, string> = {
   conflicting_evidence: '证据冲突'
 }
 
+/** 证据定位里的证实验证状态中文（与事实库口径一致）。 */
+const CLAIM_STATUS_TEXT: Record<string, string> = {
+  verified: '已确认',
+  needs_review: '待确认',
+  rejected: '已拒绝'
+}
+
 const verdictTags: Record<string, string> = {
   matched: 'success',
   partially_matched: 'warning',
@@ -666,9 +673,10 @@ onMounted(async () => {
                 </span>
                 <span v-if="ev.claimId" class="subtle small claim-trace">
                   事实 {{ ev.claimId }}
-                  <template v-if="ev.claimFamilyId">· 族 {{ ev.claimFamilyId }}</template>
                   <template v-if="ev.claimVersionNo !== null">· v{{ ev.claimVersionNo }}</template>
-                  <template v-if="ev.verificationStatus">· {{ ev.verificationStatus }}</template>
+                  <template v-if="ev.verificationStatus">
+                    · {{ CLAIM_STATUS_TEXT[ev.verificationStatus] ?? ev.verificationStatus }}
+                  </template>
                   <template v-if="ev.claimSourceType">· {{ claimSourceLabel(ev.claimSourceType) }}</template>
                   <template v-if="ev.evidenceId">· 证据 {{ ev.evidenceId }}</template>
                 </span>

@@ -523,8 +523,9 @@ describe('ApplicationDetailView（组件）', () => {
 
     expect(text).toContain('云帆数据 · Java 后端工程师')
     expect(text).toContain('当前版本 v4')
-    expect(text).toContain('服务端指针 ID #7')
-    expect(text).toContain('jd-tailored-v1')
+    expect(text).toContain('当前版本 v4（简历材料）')
+    expect(text).toContain('生成方式：JD 优化规则模板')
+    expect(text).not.toContain('jd-tailored-v1')
     expect(text).toContain('新版简历内容 v4')
     expect(text).toContain('已批准（当前内容）')
     expect(text).toContain('未审批')
@@ -585,7 +586,7 @@ describe('ApplicationDetailView（组件）', () => {
 
     expect(mocks.appsApi.generateMaterial).toHaveBeenCalledWith(3, 'resume', undefined, undefined)
     const text = wrapper.text()
-    expect(text).toContain('已生成 v5 草稿（local-template-v1，规则模板非大模型，模型状态 NOT_CONFIGURED）')
+    expect(text).toContain('已生成 v5 草稿（本地规则模板，非大模型）')
     expect(text).toContain('草稿不等于批准')
 
     mocks.appsApi.generateMaterial.mockRejectedValue(
@@ -610,7 +611,7 @@ describe('ApplicationDetailView（组件）', () => {
     await flushPromises()
 
     expect(mocks.appsApi.generateMaterial).toHaveBeenCalledWith(3, 'resume', 7, undefined, true)
-    expect(wrapper.text()).toContain('已生成 v5 JD 优化草稿（jd-tailored-v1）。')
+    expect(wrapper.text()).toContain('已生成 v5 JD 优化草稿（JD 优化规则模板）。')
     expect(wrapper.text()).toContain('事实原文未改写，仅按 JD 相关度重排并标注命中')
   })
 

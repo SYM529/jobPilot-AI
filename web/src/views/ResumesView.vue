@@ -213,6 +213,11 @@ function taskStatusText(status: ExtractionTask['status']): string {
   return '抽取进行中'
 }
 
+/** 真实 AI 模型配置状态中文（当前仅 NOT_CONFIGURED → 未配置）。 */
+function modelStatusText(value: string): string {
+  return value === 'NOT_CONFIGURED' ? '未配置' : value
+}
+
 function taskStatusTagType(status: ExtractionTask['status']): 'success' | 'danger' | 'warning' {
   if (status === 'SUCCEEDED') return 'success'
   if (status === 'FAILED') return 'danger'
@@ -933,7 +938,7 @@ function formatTime(value: string | null): string {
           </el-collapse>
 
           <el-alert v-if="extractionTask.summary" class="mb8" type="info" :closable="false" show-icon
-            :title="`规则基线抽取（${extractionTask.summary.extractorVersion}，非大模型）· 真实 AI 模型：${extractionTask.summary.modelStatus}`"
+            :title="`规则基线抽取（${extractionTask.summary.extractorVersion}，非大模型）· 真实 AI 模型：${modelStatusText(extractionTask.summary.modelStatus)}`"
             :description="'候选 ' + extractionTask.summary.candidateCount + ' 条：新建待审核事实 ' + extractionTask.summary.createdCount + ' 条，跳过重复 ' + (extractionTask.summary.duplicateSkippedCount + extractionTask.summary.batchDuplicateCount) + ' 条，无可靠原文证据 ' + extractionTask.summary.rejected.length + ' 条。'" />
 
           <template v-if="extractionTask.summary">

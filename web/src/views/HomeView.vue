@@ -546,7 +546,6 @@ onMounted(async () => {
         </template>
         <el-descriptions v-if="health" :column="1" border size="small" class="health-desc">
           <el-descriptions-item label="状态">{{ healthStatusText(health.status) }}</el-descriptions-item>
-          <el-descriptions-item label="服务名">{{ health.service }}</el-descriptions-item>
           <el-descriptions-item label="服务端时间">{{ formatDateTime(health.time) }}</el-descriptions-item>
         </el-descriptions>
         <el-descriptions v-if="readiness" :column="1" border size="small" class="mt8 health-desc">

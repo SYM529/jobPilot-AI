@@ -122,7 +122,7 @@ onMounted(() => {
         <template #default="{ row }" class="mono small">
           <span class="mono small">{{ row.claimId }}</span>
           <br />
-          <span class="small subtle">v{{ row.claimVersionNo }} · 族 {{ row.claimFamilyId }}</span>
+          <span class="small subtle">v{{ row.claimVersionNo }}</span>
         </template>
       </el-table-column>
       <el-table-column label="申请 / 材料版本" min-width="140">

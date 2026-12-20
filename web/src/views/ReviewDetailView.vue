@@ -38,8 +38,8 @@ const isOpen = computed(() => detail.value?.task.status === 'pending')
 
 const familyVersionText = computed<string>(() => {
   const latest = detail.value?.familyLatestVersionNo
-  if (latest === null || latest === undefined) return '族最新版本不可用'
-  return `族最新 v${latest} · 本任务引用 v${detail.value?.task.claimVersionNo ?? '—'}`
+  if (latest === null || latest === undefined) return '最新版本不可用'
+  return `最新 v${latest} · 本任务引用 v${detail.value?.task.claimVersionNo ?? '—'}`
 })
 
 function statusText(status: string): string {
@@ -130,8 +130,7 @@ onMounted(() => {
           </router-link>
           <span class="small">（v{{ detail.task.claimVersionNo }}）</span>
         </el-descriptions-item>
-        <el-descriptions-item label="事实族">{{ detail.task.claimFamilyId }}</el-descriptions-item>
-        <el-descriptions-item label="族版本口径">
+        <el-descriptions-item label="版本口径">
           <span class="small">{{ familyVersionText }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="申请">
@@ -140,8 +139,7 @@ onMounted(() => {
           </router-link>
         </el-descriptions-item>
         <el-descriptions-item label="材料版本">
-          <span class="small">v{{ detail.task.materialVersionNo }}
-            <span class="subtle">（versionId {{ detail.task.applicationVersionId }}）</span></span>
+          <span class="small">v{{ detail.task.materialVersionNo }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="创建时间">{{ formatTime(detail.task.createdAt) }}</el-descriptions-item>
       </el-descriptions>
@@ -185,7 +183,7 @@ onMounted(() => {
           <template #default="{ row }">{{ row.note ?? '—' }}</template>
         </el-table-column>
         <el-table-column label="复核人" width="110">
-          <template #default="{ row }"><span class="mono small">u{{ row.reviewedBy }}</span></template>
+          <template #default="{ row }"><span class="mono small">用户 #{{ row.reviewedBy }}</span></template>
         </el-table-column>
         <el-table-column label="时间" width="170">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>

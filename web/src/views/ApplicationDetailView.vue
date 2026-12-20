@@ -167,6 +167,26 @@ const sourceLabels: Record<string, string> = {
   user_reported: '用户自述'
 }
 
+/** 追溯面板里的事实枚举中文（与事实库口径一致）。 */
+const TRACE_VERIFICATION_TEXT: Record<string, string> = {
+  verified: '已确认',
+  needs_review: '待审核',
+  rejected: '已拒绝',
+  superseded: '已被新版本取代'
+}
+
+const TRACE_SOURCE_TEXT: Record<string, string> = {
+  resume_parsed: '简历解析',
+  user_provided: '我的陈述',
+  ai_extracted: 'AI 抽取'
+}
+
+const EVIDENCE_TYPE_TEXT: Record<string, string> = {
+  resume_excerpt: '简历原文摘录',
+  user_statement: '用户陈述',
+  supporting_doc: '证明材料'
+}
+
 /** 时间线进展事件（event=…）中文。 */
 const PROGRESS_EVENT_TEXT: Record<string, string> = {
   delivered: '已投递',
@@ -175,8 +195,9 @@ const PROGRESS_EVENT_TEXT: Record<string, string> = {
   withdrawn: '撤回'
 }
 
-/** 生成方式（generator 标识）中文；未识别的标识原样展示。 */
-function generatorText(value: string): string {
+/** 生成方式（generator 标识）中文；未识别的标识原样展示，空值为 —。 */
+function generatorText(value: string | null | undefined): string {
+  if (!value) return '—'
   if (value.includes('local-template')) return '本地规则模板'
   if (value.includes('jd-tailored')) return 'JD 优化规则模板'
   if (value === 'manual-create') return '手动创建'
@@ -595,8 +616,8 @@ async function generateDraft(): Promise<void> {
     editNotice.value = null
     genNotice.value = {
       type: 'success',
-      text: `已生成 v${outcome.versionNo} 草稿（${outcome.generator}，规则模板非大模型，`
-        + `模型状态 ${outcome.modelStatus}）。草稿不等于批准，批准也不等于投递——请核对后编辑或审批。`
+      text: `已生成 v${outcome.versionNo} 草稿（${generatorText(outcome.generator)}，非大模型）。`
+        + '草稿不等于批准，批准也不等于投递——请核对后编辑或审批。'
     }
     await loadRefs()
   } catch (error) {
@@ -691,7 +712,7 @@ async function generateJdTailored(): Promise<void> {
     editNotice.value = null
     genNotice.value = {
       type: 'success',
-      text: `已生成 v${outcome.versionNo} JD 优化草稿（${outcome.generator}）。`
+      text: `已生成 v${outcome.versionNo} JD 优化草稿（${generatorText(outcome.generator)}）。`
         + '事实原文未改写，仅按 JD 相关度重排并标注命中；草稿不等于批准，请核对后审批。'
     }
     await loadRefs()
@@ -776,7 +797,7 @@ async function saveEdit(): Promise<void> {
           </div>
         </template>
         <el-descriptions :column="isNarrow ? 1 : 2" border size="small">
-          <el-descriptions-item label="Application ID">#{{ detail.id }}</el-descriptions-item>
+          <el-descriptions-item label="申请编号">#{{ detail.id }}</el-descriptions-item>
           <el-descriptions-item label="关联职位">{{ jobInfo }}（职位 #{{ detail.jobId }}）</el-descriptions-item>
           <el-descriptions-item label="关联简历版本">
             {{ detail.resumeVersionId ? '版本 #' + detail.resumeVersionId : '—（未绑定）' }}
@@ -833,10 +854,10 @@ async function saveEdit(): Promise<void> {
         <template v-if="currentVersion">
           <el-alert type="info" :closable="false" show-icon class="mb8"
             title="生成前核对（用户主动操作，不自动生成）"
-            :description="'当前职位：' + jobInfo + '（职位 #' + detail.jobId + '） · Application #' + detail.id + ' · 材料类型：' + (kindLabels[editKind] ?? editKind) + ' · 操作：生成草稿（local-template-v1 规则模板，非大模型）'" />
+            :description="'当前职位：' + jobInfo + '（职位 #' + detail.jobId + '） · 申请 #' + detail.id + ' · 材料类型：' + (kindLabels[editKind] ?? editKind) + ' · 操作：生成草稿（本地规则模板，非大模型）'" />
           <p class="hint">
-            当前版本 v{{ currentVersion.versionNo }}（{{ kindLabels[currentVersion.kind] ?? currentVersion.kind }}，
-            服务端指针 ID #{{ currentVersion.id }}，generator: {{ currentVersion.generator ?? '—' }}）·
+            当前版本 v{{ currentVersion.versionNo }}（{{ kindLabels[currentVersion.kind] ?? currentVersion.kind }}）·
+            生成方式：{{ generatorText(currentVersion.generator) }} ·
             内容哈希 {{ currentVersion.contentHash.slice(0, 16) }}…
           </p>
           <div class="actions mt8">
@@ -901,18 +922,18 @@ async function saveEdit(): Promise<void> {
 
       <!-- E15-8：审批前核对（完整正文 + 当前版本号 + 材料类型 + 引用 + 绑定哈希） -->
       <el-card shadow="never" class="page-card">
-        <template #header>审批前核对（当前版本由服务端指针给定）</template>
+        <template #header>审批前核对（当前版本）</template>
         <el-alert v-if="pointerError" type="warning" :closable="false" show-icon
           title="当前版本指针加载失败，无法判定可审批版本" :description="pointerError" />
         <template v-else-if="currentVersion">
           <el-descriptions :column="isNarrow ? 1 : 2" border size="small">
-            <el-descriptions-item label="Application ID">#{{ detail.id }}</el-descriptions-item>
+            <el-descriptions-item label="申请编号">#{{ detail.id }}</el-descriptions-item>
             <el-descriptions-item label="职位">{{ jobInfo }}（#{{ detail.jobId }}）</el-descriptions-item>
             <el-descriptions-item label="材料类型">
               {{ kindLabels[currentVersion.kind] ?? currentVersion.kind }}
             </el-descriptions-item>
             <el-descriptions-item label="当前版本号">
-              v{{ currentVersion.versionNo }}（服务端指针 ID #{{ currentVersion.id }}）
+              v{{ currentVersion.versionNo }}
             </el-descriptions-item>
             <el-descriptions-item label="审批绑定哈希" :span="2">
               <span class="mono">{{ currentVersion.contentHash }}</span>
@@ -1013,8 +1034,8 @@ async function saveEdit(): Promise<void> {
               <el-tag size="small" :type="approvalTagType(row)">{{ approvalHint(row) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="generator" label="生成器" width="170" show-overflow-tooltip>
-            <template #default="{ row }">{{ row.generator ?? '—' }}</template>
+          <el-table-column prop="generator" label="生成方式" width="170" show-overflow-tooltip>
+            <template #default="{ row }">{{ generatorText(row.generator) }}</template>
           </el-table-column>
           <el-table-column prop="createdAt" label="创建时间" width="190">
             <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
@@ -1120,8 +1141,8 @@ async function saveEdit(): Promise<void> {
               <el-descriptions-item label="产生原因">
                 {{ causeLabels[selectedVersion.cause] ?? selectedVersion.cause }}
               </el-descriptions-item>
-              <el-descriptions-item label="生成器">
-                {{ selectedVersion.generator ?? '—' }}
+              <el-descriptions-item label="生成方式">
+                {{ generatorText(selectedVersion.generator) }}
               </el-descriptions-item>
               <el-descriptions-item label="创建时间">{{ formatDateTime(selectedVersion.createdAt) }}</el-descriptions-item>
               <el-descriptions-item label="内容哈希">
@@ -1133,7 +1154,7 @@ async function saveEdit(): Promise<void> {
                 </el-tag>
                 <span class="hint ml8">
                   {{ isCurrentVersion(selectedVersion)
-                    ? '当前版本（服务端指针）：可在上方审批核对区发起批准'
+                    ? '当前版本：可在上方审批核对区发起批准'
                     : '旧版本：只能查看，不可再发起批准' }}
                 </span>
               </el-descriptions-item>
@@ -1230,15 +1251,16 @@ async function saveEdit(): Promise<void> {
                   <template v-if="entry.claimReadable">
                     <p class="trace-line">事实原文：{{ entry.claimText }}</p>
                     <p class="trace-line">
-                      Family {{ entry.claimFamilyId }} · Claim v{{ entry.claimVersionNo }} ·
-                      验证状态 {{ entry.verificationStatus }} · 来源 {{ entry.claimSourceType }} ·
-                      身份 {{ entry.identityStatus }}
+                      版本 v{{ entry.claimVersionNo }} ·
+                      验证状态 {{ entry.verificationStatus ? (TRACE_VERIFICATION_TEXT[entry.verificationStatus] ?? entry.verificationStatus) : '—' }} ·
+                      来源 {{ entry.claimSourceType ? (TRACE_SOURCE_TEXT[entry.claimSourceType] ?? entry.claimSourceType) : '—' }} ·
+                      身份 {{ entry.identityStatus === 'pending_identity' ? '身份待定' : '身份已确认' }}
                     </p>
                     <el-alert v-if="entry.note" class="mt8" type="warning" :closable="false" show-icon
                       :title="entry.note" />
                     <div v-for="ev in entry.evidence" :key="ev.evidenceId" class="trace-evidence">
                       <p class="trace-line">
-                        证据 <span class="mono">{{ ev.evidenceId }}</span>（{{ ev.evidenceType }}）
+                        证据 <span class="mono">{{ ev.evidenceId }}</span>（{{ EVIDENCE_TYPE_TEXT[ev.evidenceType] ?? ev.evidenceType }}）
                         <el-tag v-if="ev.matchesSnapshot" size="small" type="success">与快照一致</el-tag>
                       </p>
                       <p class="trace-line">定位：{{ traceLocatorText(ev) }} · {{ traceParagraphText(ev.paragraph) }}</p>

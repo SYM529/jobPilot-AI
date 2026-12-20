@@ -280,7 +280,7 @@ function hashPrefix(hash: string | null): string {
     />
 
     <p class="hint mt8">
-      当前版本（服务端指针给定，非前端推断）：
+      当前版本：
       <template v-if="currentVersion">
         v{{ currentVersion.versionNo }}（{{ kindLabels[currentVersion.kind] ?? currentVersion.kind }}）·
         版本 ID #{{ currentVersion.id }} · 哈希 {{ currentVersion.contentHash.slice(0, 12) }}…
