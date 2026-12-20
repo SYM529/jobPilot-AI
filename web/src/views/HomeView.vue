@@ -392,7 +392,7 @@ onMounted(async () => {
             @click="router.push('/jobs')" @keydown.enter="router.push('/jobs')">
             <div class="stat-number">{{ dashboard?.jobActive ?? '—' }}</div>
             <div class="stat-label">进行中</div>
-            <div class="stat-note">状态 active</div>
+            <div class="stat-note">状态为进行中的职位</div>
           </div>
           <div class="stat stat-clickable" role="button" tabindex="0" title="打开职位匹配"
             @click="router.push('/matches')" @keydown.enter="router.push('/matches')">
