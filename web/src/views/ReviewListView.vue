@@ -134,9 +134,9 @@ onMounted(() => {
           <span class="small">材料 v{{ row.materialVersionNo }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="revision" width="90">
+      <el-table-column label="复核版本" width="90">
         <template #default="{ row }">
-          <span class="mono">r{{ row.revision }}</span>
+          <span class="mono">v{{ row.revision }}</span>
         </template>
       </el-table-column>
       <el-table-column label="创建时间" width="170">

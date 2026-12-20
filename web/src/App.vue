@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElConfigProvider, ElMessage } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 
 import AppIcon from './components/AppIcon.vue'
 import { useAppStore } from './stores/app'
@@ -112,6 +113,8 @@ watch(
 </script>
 
 <template>
+  <!-- Element Plus 中文语言包：表格空态/分页等内置文案统一为中文（不再出现 No Data / Select 等） -->
+  <el-config-provider :locale="zhCn">
   <!-- 登录 / 注册：全屏独立布局 -->
   <router-view v-if="isPublicPage" />
 
@@ -187,6 +190,7 @@ watch(
       </el-main>
     </el-container>
   </el-container>
+  </el-config-provider>
 </template>
 
 <style scoped>

@@ -680,7 +680,8 @@ onMounted(async () => {
     <!-- 历史 -->
     <el-card class="block" shadow="never">
       <template #header><span class="card-title">匹配历史</span></template>
-      <el-table v-loading="loadingHistory" :data="history" size="small">
+      <el-table v-if="history.length > 0 || loadingHistory" v-loading="loadingHistory"
+        :data="history" size="small">
         <el-table-column prop="id" label="#" width="66" />
         <el-table-column label="职位" min-width="150">
           <template #default="{ row }">{{ jobTitleText(row) }}</template>
@@ -708,7 +709,7 @@ onMounted(async () => {
           </template>
         </el-table-column>
       </el-table>
-      <p v-if="!loadingHistory && history.length === 0" class="subtle small">
+      <p v-else-if="!loadingHistory" class="subtle small">
         还没有匹配记录。
       </p>
     </el-card>

@@ -118,8 +118,8 @@ onMounted(() => {
 
       <el-descriptions :column="2" border>
         <el-descriptions-item label="状态">{{ statusText(detail.task.status) }}</el-descriptions-item>
-        <el-descriptions-item label="revision">
-          <span class="mono">r{{ detail.task.revision }}</span>
+        <el-descriptions-item label="复核版本">
+          <span class="mono">v{{ detail.task.revision }}</span>
         </el-descriptions-item>
         <el-descriptions-item label="事实版本">
           <router-link :to="`/claims?claimId=${detail.task.claimId}`" class="mono small">
@@ -172,8 +172,8 @@ onMounted(() => {
       <el-empty v-if="detail.records.length === 0" description="尚无复核结论"
         :image-size="60" />
       <el-table v-else :data="detail.records" size="small" border>
-        <el-table-column label="revision" width="90">
-          <template #default="{ row }"><span class="mono">r{{ row.revision }}</span></template>
+        <el-table-column label="复核版本" width="90">
+          <template #default="{ row }"><span class="mono">v{{ row.revision }}</span></template>
         </el-table-column>
         <el-table-column label="结论" width="120">
           <template #default="{ row }">{{ statusText(row.status) }}</template>
