@@ -482,7 +482,7 @@ const canNext = computed(() => totalPages.value > 0 && page.value < totalPages.v
 <template>
   <section class="page">
     <header class="page-head">
-      <h2 class="page-title">职位管理</h2>
+      <h1 class="page-title">职位管理</h1>
       <p class="page-sub">手动粘贴职位描述并保存；岗位数据仅属于你自己，不接入任何招聘平台。</p>
     </header>
 

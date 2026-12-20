@@ -389,7 +389,7 @@ onMounted(async () => {
     <header class="page-head">
       <div>
         <h1 class="page-title">简历 × 职位匹配</h1>
-        <p class="subtle">
+        <p class="page-sub">
           选择你的一份简历版本和一个职位，生成<strong>可解释</strong>的匹配报告：
           每条结论都带判定依据与简历原文证据，证据不足会单独标出。
         </p>

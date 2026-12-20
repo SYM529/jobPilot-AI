@@ -169,7 +169,7 @@ function statusTag(value: string): 'success' | 'info' | 'warning' | 'danger' {
 <template>
   <section class="page">
     <header class="page-head">
-      <h2 class="page-title">申请与材料</h2>
+      <h1 class="page-title">申请与材料</h1>
       <p class="page-sub">
         一个申请 = 职位 × 简历版本 × 申请材料版本。这里查看材料版本、审批状态与投递进展（用户自述）；
         本系统不自动投递，所有对外动作都需你本人审批与记录。

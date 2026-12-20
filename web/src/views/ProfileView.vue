@@ -208,7 +208,7 @@ function removeItem(key: 'targetRoles' | 'workplacePrefs', index: number): void 
 <template>
   <section class="page">
     <header class="page-head">
-      <h2 class="page-title">个人资料</h2>
+      <h1 class="page-title">个人资料</h1>
       <p class="page-sub">
         账号（/users/me）与职业档案（/users/me/profile）是两个独立资源；档案支持真实读取与保存（upsert）。
       </p>

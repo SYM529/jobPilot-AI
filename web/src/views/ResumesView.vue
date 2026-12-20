@@ -629,7 +629,7 @@ function formatTime(value: string | null): string {
 <template>
   <section class="page">
     <header class="page-head">
-      <h2 class="page-title">简历管理</h2>
+      <h1 class="page-title">简历管理</h1>
       <p class="page-sub">
         上传 PDF/DOCX/TXT，后端保存原件并调用 AI 服务解析文本；修改解析结果会生成新版本（历史版本永不覆盖）。
       </p>

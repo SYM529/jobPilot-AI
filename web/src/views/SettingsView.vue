@@ -176,7 +176,7 @@ onMounted(loadCredential)
 <template>
   <section class="page">
     <header class="page-head">
-      <h2 class="page-title">设置</h2>
+      <h1 class="page-title">设置</h1>
       <p class="page-sub">查看运行配置，并管理你自己的 AI 模型密钥。</p>
     </header>
 

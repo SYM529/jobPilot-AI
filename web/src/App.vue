@@ -177,11 +177,7 @@ watch(
         </el-menu>
 
         <div class="app-aside-foot">
-          <span class="app-foot-icon"><AppIcon name="shield" :size="16" /></span>
-          <div>
-            <p class="app-foot-title">人工确认后才会继续</p>
-            <p class="app-foot-desc">不登录招聘平台，不自动投递</p>
-          </div>
+          <p class="app-foot-desc">人工确认 · 不登录招聘平台 · 不自动投递</p>
         </div>
       </el-aside>
 
@@ -384,31 +380,12 @@ watch(
 }
 
 .app-aside-foot {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
   margin-top: 16px;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.app-foot-icon {
-  display: inline-flex;
-  color: #5eead4;
-  margin-top: 1px;
-}
-
-.app-foot-title {
-  margin: 0;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.82);
+  padding: 0 12px;
 }
 
 .app-foot-desc {
-  margin: 2px 0 0;
+  margin: 0;
   font-size: 11px;
   line-height: 1.5;
   color: rgba(255, 255, 255, 0.42);
