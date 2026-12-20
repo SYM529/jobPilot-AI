@@ -117,7 +117,9 @@ const routes: RouteRecordRaw[] = [
     path: '/settings',
     name: 'settings',
     component: () => import('../views/SettingsView.vue'),
-    meta: { title: '设置' }
+    // BYOK 需要登录身份；加入 requiresAuth 让路由守卫恢复会话，
+    // 避免已登录用户直接刷新设置页时内存态丢失、顶栏误显示「登录」。
+    meta: { title: '设置', requiresAuth: true }
   },
   {
     path: '/:pathMatch(.*)*',
