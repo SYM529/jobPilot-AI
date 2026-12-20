@@ -487,4 +487,87 @@ class ApplicationServiceTest {
         // 越权/不存在都不应留下申请
         assertThat(service.list(USER, null, 1, 20).total()).isZero();
     }
+
+    @Test
+    @DisplayName("ensureForJob：带 resumeVersionId 新建时直接绑定（created=true）")
+    void ensureForJob_bindsResumeVersionOnCreate() {
+        long secondVersion = resumeVersions.create(
+                USER, resumeIdOf(resumeVersionId), 2, "第二版正文", ResumeSource.USER_EDIT).id();
+
+        ApplicationService.EnsuredApplication ensured =
+                service.ensureForJob(USER, jobId, secondVersion);
+
+        assertThat(ensured.created()).isTrue();
+        assertThat(ensured.application().resumeVersionId()).isEqualTo(secondVersion);
+        assertThat(applications.findByIdAndUserId(ensured.application().id(), USER)
+                .orElseThrow().resumeVersionId()).isEqualTo(secondVersion);
+    }
+
+    @Test
+    @DisplayName("ensureForJob：已有未绑定申请 + 带 resumeVersionId → 补写绑定，不新增版本")
+    void ensureForJob_bindsExistingUnbound() {
+        ApplicationService.EnsuredApplication first = service.ensureForJob(USER, jobId);
+        assertThat(first.application().resumeVersionId()).isNull();
+
+        ApplicationService.EnsuredApplication second =
+                service.ensureForJob(USER, jobId, resumeVersionId);
+
+        assertThat(second.created()).isFalse();
+        assertThat(second.application().id()).isEqualTo(first.application().id());
+        assertThat(second.application().resumeVersionId()).isEqualTo(resumeVersionId);
+        assertThat(applications.findByIdAndUserId(first.application().id(), USER)
+                .orElseThrow().resumeVersionId()).isEqualTo(resumeVersionId);
+        assertThat(service.versions(USER, first.application().id())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("ensureForJob：已绑定申请不被不同版本覆盖（幂等不突变）")
+    void ensureForJob_doesNotOverwriteExistingBinding() {
+        ApplicationService.EnsuredApplication first =
+                service.ensureForJob(USER, jobId, resumeVersionId);
+        long secondVersion = resumeVersions.create(
+                USER, resumeIdOf(resumeVersionId), 2, "第二版正文", ResumeSource.USER_EDIT).id();
+
+        ApplicationService.EnsuredApplication second =
+                service.ensureForJob(USER, jobId, secondVersion);
+
+        assertThat(second.created()).isFalse();
+        assertThat(second.application().resumeVersionId()).isEqualTo(resumeVersionId);
+        assertThat(applications.findByIdAndUserId(first.application().id(), USER)
+                .orElseThrow().resumeVersionId()).isEqualTo(resumeVersionId);
+    }
+
+    @Test
+    @DisplayName("ensureForJob：简历版本不存在/属于他人 → 40404，不建申请也不改已有绑定")
+    void ensureForJob_rejectsForeignOrMissingResumeVersion() {
+        long otherVersion = createResumeVersion(OTHER,
+                resumeVersions.findByIdAndUser(resumeVersionId, USER).orElseThrow().resumeId());
+
+        assertThatThrownBy(() -> service.ensureForJob(USER, jobId, 999_999L))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
+                        .isEqualTo(ApiErrorCode.RESUME_VERSION_NOT_FOUND));
+        assertThatThrownBy(() -> service.ensureForJob(USER, jobId, otherVersion))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
+                        .isEqualTo(ApiErrorCode.RESUME_VERSION_NOT_FOUND));
+        assertThat(service.list(USER, null, 1, 20).total()).isZero();
+
+        // 已有未绑定申请 + 非法版本：报错且保持未绑定
+        ApplicationService.EnsuredApplication created = service.ensureForJob(USER, jobId);
+        assertThatThrownBy(() -> service.ensureForJob(USER, jobId, otherVersion))
+                .isInstanceOf(BusinessException.class);
+        assertThat(applications.findByIdAndUserId(created.application().id(), USER)
+                .orElseThrow().resumeVersionId()).isNull();
+    }
+
+    @Test
+    @DisplayName("ensureForJob：非正数 resumeVersionId → INVALID_ARGUMENT")
+    void ensureForJob_rejectsNonPositiveResumeVersionId() {
+        assertThatThrownBy(() -> service.ensureForJob(USER, jobId, 0L))
+                .isInstanceOf(BusinessException.class)
+                .satisfies(ex -> assertThat(((BusinessException) ex).errorCode())
+                        .isEqualTo(ApiErrorCode.INVALID_ARGUMENT));
+        assertThat(service.list(USER, null, 1, 20).total()).isZero();
+    }
 }

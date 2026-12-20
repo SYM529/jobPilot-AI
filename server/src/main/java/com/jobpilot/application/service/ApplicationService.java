@@ -179,30 +179,75 @@ public class ApplicationService {
      * {@code uk_applications_user_job} → 40908 → 本方法捕获并回读已存在的那条，
      * 因此对调用方表现为"同一个 applicationId"，不会产生重复申请。
      *
-     * @throws BusinessException 40405 职位不存在/不属于当前用户；其它创建期错误原样抛出
+     * <p><b>简历版本绑定（E.11 修复）</b>：可选 {@code resumeVersionId}。
+     * <ul>
+     *   <li>新建且带版本：直接以该版本创建申请（走 {@link #create} 的归属校验）；</li>
+     *   <li>已存在且尚未绑定、本次带版本：补写绑定（先校验版本归属当前用户）；</li>
+     *   <li>已存在且已绑定：幂等返回原绑定，绝不覆盖（不因入口不同悄悄换版本）；</li>
+     *   <li>不传版本：保持旧语义（未绑定申请照常创建/返回）。</li>
+     * </ul>
+     *
+     * @throws BusinessException 40405 职位不存在/不属于当前用户；
+     *         40404 简历版本不存在/不属于当前用户；其它创建期错误原样抛出
      */
     @Transactional(rollbackFor = Exception.class)
     public EnsuredApplication ensureForJob(long userId, long jobId) {
+        return ensureForJob(userId, jobId, null);
+    }
+
+    /**
+     * 为职位"创建或获取"申请，并可选绑定简历版本（{@code resumeVersionId} 可为 null）。
+     *
+     * <p>语义见 {@link #ensureForJob(long, long)} 的绑定说明：新建直接绑定；
+     * 已有未绑定则补写（条件更新，先到者生效）；已绑定不覆盖。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public EnsuredApplication ensureForJob(long userId, long jobId, Long resumeVersionId) {
         if (jobId <= 0) {
             throw new BusinessException(ApiErrorCode.INVALID_ARGUMENT, "jobId 必须为正整数");
         }
+        if (resumeVersionId != null && resumeVersionId <= 0) {
+            throw new BusinessException(
+                    ApiErrorCode.INVALID_ARGUMENT, "resumeVersionId 必须为正整数");
+        }
         Optional<Application> existing = applications.findByUserIdAndJobId(userId, jobId);
         if (existing.isPresent()) {
-            return new EnsuredApplication(existing.get(), false);
+            return new EnsuredApplication(
+                    bindIfUnbound(userId, existing.get(), resumeVersionId), false);
         }
         try {
             CreatedApplication created = create(userId,
-                    new CreateCommand(jobId, null, null, "", null));
+                    new CreateCommand(jobId, resumeVersionId, null, "", null));
             return new EnsuredApplication(created.application(), true);
         } catch (BusinessException ex) {
             if (ex.errorCode() == ApiErrorCode.APPLICATION_ALREADY_EXISTS) {
-                // 并发插入的落败方：回读赢家的那条记录（同一 (user, job) 唯一）
+                // 并发插入的落败方：回读赢家的那条记录（同一 (user, job) 唯一）；
+                // 若赢家尚未绑定且本次带了版本，同样按"未绑定才补写"规则处理。
                 return applications.findByUserIdAndJobId(userId, jobId)
-                        .map(found -> new EnsuredApplication(found, false))
+                        .map(found -> new EnsuredApplication(
+                                bindIfUnbound(userId, found, resumeVersionId), false))
                         .orElseThrow(() -> ex);
             }
             throw ex;
         }
+    }
+
+    /**
+     * 已有申请、尚未绑定简历版本且本次带了版本时补写绑定；其它情况原样返回。
+     *
+     * <p>版本归属先校验（跨用户/不存在一律 {@code RESUME_VERSION_NOT_FOUND}，不泄露存在性）；
+     * 取父行锁后做条件更新，已被并发绑定时不覆盖，回读以库中现值为准。
+     */
+    private Application bindIfUnbound(long userId, Application application, Long resumeVersionId) {
+        if (resumeVersionId == null || application.resumeVersionId() != null) {
+            return application;
+        }
+        resumeVersions.findByIdAndUser(resumeVersionId, userId)
+                .orElseThrow(() -> new BusinessException(
+                        ApiErrorCode.RESUME_VERSION_NOT_FOUND, null));
+        applications.lockByIdAndUserId(userId, application.id());
+        applications.bindResumeVersionIfUnbound(userId, application.id(), resumeVersionId);
+        return applications.findByIdAndUserId(application.id(), userId).orElse(application);
     }
 
     /** "创建或获取"结果：{@code created=false} 表示复用了已存在的申请。 */

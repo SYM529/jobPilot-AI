@@ -228,16 +228,24 @@ public class ApplicationController {
      * 已存在时返回既有记录并置 {@code created=false}，HTTP 始终 200（不是 201）——
      * 因为"取用既有申请"与"新建申请"对调用方是同一件事：拿到 applicationId。
      *
-     * <p>不传 userId、不传 content：申请内容为空草稿，材料由既有生成流程产出。
+     * <p>可选请求体 {@code {"resumeVersionId": <id>}}（E.11 修复）：新建时绑定该简历版本；
+     * 已存在但尚未绑定时补写绑定；已绑定不覆盖（幂等，不因入口不同换版本）。
+     * 不传 userId、不传 content：申请内容为空草稿，材料由既有生成流程产出。
      * 本端点<b>不</b>生成材料、<b>不</b>批准、<b>不</b>投递。
      */
     @PostMapping("/by-job/{jobId}")
     public ApiResponse<EnsureForJobView> ensureForJob(
-            @PathVariable("jobId") long jobId, HttpServletRequest httpRequest) {
+            @PathVariable("jobId") long jobId,
+            @RequestBody(required = false) EnsureForJobRequest request,
+            HttpServletRequest httpRequest) {
         long userId = currentUserProvider.requireCurrentUserId();
-        ApplicationService.EnsuredApplication ensured = applicationService.ensureForJob(userId, jobId);
+        Long resumeVersionId = request == null ? null : request.resumeVersionId();
+        validateOptionalIds(resumeVersionId, null);
+        ApplicationService.EnsuredApplication ensured =
+                applicationService.ensureForJob(userId, jobId, resumeVersionId);
         return ApiResponse.ok(new EnsureForJobView(ensured.application().id(), jobId,
-                ensured.application().status().dbValue(), ensured.created()),
+                ensured.application().status().dbValue(), ensured.created(),
+                ensured.application().resumeVersionId()),
                 RequestIdFilter.currentRequestId(httpRequest));
     }
 
@@ -267,6 +275,10 @@ public class ApplicationController {
     public record CreateApplicationRequest(
             Long jobId, Long resumeVersionId, Long jobMatchId, String kind,
             String content, String notes) {
+    }
+
+    /** by-job 可选请求体：带 resumeVersionId 时绑定/补绑简历版本。 */
+    public record EnsureForJobRequest(Long resumeVersionId) {
     }
 
     /** 编辑请求。 */
@@ -409,7 +421,8 @@ public class ApplicationController {
      * @param created       true=本次新建；false=复用既有申请（幂等命中）
      */
     public record EnsureForJobView(
-            Long applicationId, Long jobId, String status, boolean created) {
+            Long applicationId, Long jobId, String status, boolean created,
+            Long resumeVersionId) {
     }
 
     /** 引用视图。 */

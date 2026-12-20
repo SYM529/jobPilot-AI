@@ -42,6 +42,7 @@ import com.jobpilot.job.repository.InMemoryJobRepository;
 import com.jobpilot.job.repository.JobRepository;
 import com.jobpilot.match.repository.InMemoryJobMatchRepository;
 import com.jobpilot.match.repository.JobMatchRepository;
+import com.jobpilot.resume.domain.ResumeSource;
 import com.jobpilot.resume.repository.InMemoryResumeVersionRepository;
 import com.jobpilot.resume.repository.ResumeVersionRepository;
 import com.jobpilot.user.service.CurrentUserProvider;
@@ -156,6 +157,65 @@ class ApplicationEndpointTest {
                         .content("{\"jobId\":" + jobId + "}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(40908));
+    }
+
+    @Test
+    @DisplayName("by-job：带 resumeVersionId 新建申请时直接绑定简历版本")
+    void ensureForJobCreatesWithResumeVersion() throws Exception {
+        long jobId = seedJob(OWNER, "新职位");
+        long versionId = resumeVersions.create(
+                OWNER, 901L, 1, "简历正文", ResumeSource.PARSE).id();
+
+        mockMvc.perform(post("/api/v1/applications/by-job/" + jobId)
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resumeVersionId\":" + versionId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(true))
+                .andExpect(jsonPath("$.data.resumeVersionId").value(versionId));
+    }
+
+    @Test
+    @DisplayName("by-job：无请求体保持旧行为；未绑定申请补绑；已绑定不被不同版本覆盖")
+    void ensureForJobBindsOnlyWhenUnbound() throws Exception {
+        long jobId = seedJob(OWNER, "后端工程师");
+        long versionId = resumeVersions.create(
+                OWNER, 902L, 1, "简历正文", ResumeSource.PARSE).id();
+        long otherVersionId = resumeVersions.create(
+                OWNER, 902L, 2, "第二版", ResumeSource.USER_EDIT).id();
+
+        // 无请求体（旧调用方式）：创建但不绑定
+        mockMvc.perform(post("/api/v1/applications/by-job/" + jobId)
+                        .header("Authorization", bearer(OWNER)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(true));
+
+        // 已有未绑定申请 + 带版本：补写绑定，created=false
+        mockMvc.perform(post("/api/v1/applications/by-job/" + jobId)
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resumeVersionId\":" + versionId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(false))
+                .andExpect(jsonPath("$.data.resumeVersionId").value(versionId));
+
+        // 已绑定 + 不同版本：不覆盖（幂等）
+        mockMvc.perform(post("/api/v1/applications/by-job/" + jobId)
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resumeVersionId\":" + otherVersionId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.created").value(false))
+                .andExpect(jsonPath("$.data.resumeVersionId").value(versionId));
+
+        // 非法版本（未绑定路径）：404 40404，且不留下申请
+        long otherJobId = seedJob(OWNER, "另一个职位");
+        mockMvc.perform(post("/api/v1/applications/by-job/" + otherJobId)
+                        .header("Authorization", bearer(OWNER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resumeVersionId\":999999}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40404));
     }
 
     @Test

@@ -113,6 +113,19 @@ public class JdbcApplicationRepository implements ApplicationRepository {
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 
+    /**
+     * 补写简历版本绑定（E.11）：只在原值为 NULL 时生效，绝不覆盖已有绑定。
+     * {@code WHERE} 带 {@code user_id} + {@code deleted_at IS NULL} 保持隔离。
+     */
+    @Override
+    public int bindResumeVersionIfUnbound(long userId, long applicationId, long resumeVersionId) {
+        return jdbc.update(
+                "UPDATE applications SET resume_version_id = ? "
+                        + "WHERE id = ? AND user_id = ? AND deleted_at IS NULL "
+                        + "AND resume_version_id IS NULL",
+                resumeVersionId, applicationId, userId);
+    }
+
     @Override
     public Page findByUserId(long userId, Query query) {
         int safeSize = Math.min(Math.max(query.pageSize(), 1), 100);

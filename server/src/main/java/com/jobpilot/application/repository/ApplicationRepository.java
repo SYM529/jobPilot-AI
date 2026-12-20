@@ -25,6 +25,17 @@ public interface ApplicationRepository {
     /** 同用户同岗位的申请（UQ(user_id, job_id) 前置检查；唯一键是并发最终保障）。 */
     Optional<Application> findByUserIdAndJobId(long userId, long jobId);
 
+    /**
+     * 为尚未绑定简历版本的申请补写绑定（E.11：by-job 幂等入口可补绑）。
+     *
+     * <p><b>条件更新</b>：仅当 {@code resume_version_id IS NULL} 且未软删除时写入；
+     * 已绑定（无论是否同一版本）一律不覆盖，返回 0。并发下先到者生效，
+     * 后到者由调用方回读已有绑定（不报错、不覆盖）。
+     *
+     * @return 受影响行数（1 = 已补写；0 = 已绑定 / 已删除 / 不存在）
+     */
+    int bindResumeVersionIfUnbound(long userId, long applicationId, long resumeVersionId);
+
     /** 分页查询当前用户申请（可按状态过滤；默认按 id 倒序）。 */
     Page findByUserId(long userId, Query query);
 

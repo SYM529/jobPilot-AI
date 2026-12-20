@@ -241,12 +241,23 @@ export interface EnsuredApplication {
   jobId: number
   status: string
   created: boolean
+  /** 库中现绑定的简历版本 id（未绑定为 null）。 */
+  resumeVersionId?: number | null
 }
 
-export async function ensureApplicationForJob(jobId: number): Promise<EnsuredApplication> {
+/**
+ * 为职位取用（创建或复用）申请。可选传入 resumeVersionId：新建时绑定；
+ * 已有但尚未绑定时由服务端补写绑定；已绑定不覆盖（幂等）。
+ */
+export async function ensureApplicationForJob(
+  jobId: number,
+  resumeVersionId?: number | null
+): Promise<EnsuredApplication> {
+  const data = resumeVersionId != null && resumeVersionId > 0 ? { resumeVersionId } : undefined
   return request<EnsuredApplication>({
     method: 'post',
-    url: `/applications/by-job/${jobId}`
+    url: `/applications/by-job/${jobId}`,
+    data
   })
 }
 

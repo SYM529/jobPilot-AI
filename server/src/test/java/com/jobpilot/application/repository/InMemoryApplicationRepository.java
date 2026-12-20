@@ -61,6 +61,21 @@ public class InMemoryApplicationRepository implements ApplicationRepository {
     }
 
     @Override
+    public synchronized int bindResumeVersionIfUnbound(long userId, long applicationId,
+            long resumeVersionId) {
+        Application row = rows.get(applicationId);
+        if (row == null || row.userId() != userId || row.isDeleted()
+                || row.resumeVersionId() != null) {
+            return 0;
+        }
+        rows.put(applicationId, new Application(row.id(), row.userId(), row.jobId(),
+                resumeVersionId, row.status(), row.appliedAt(), row.source(),
+                row.completionSource(), row.completionNote(), row.failureReason(),
+                row.notes(), row.createdAt(), Instant.now(), row.deletedAt()));
+        return 1;
+    }
+
+    @Override
     public Page findByUserId(long userId, Query query) {
         List<Application> matched = rows.values().stream()
                 .filter(row -> row.userId() == userId && !row.isDeleted())

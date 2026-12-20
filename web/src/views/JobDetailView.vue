@@ -246,7 +246,9 @@ async function startMaterialFlow(): Promise<void> {
   linking.value = true
   linkNotice.value = null
   try {
-    const ensured = await ensureApplicationForJob(jobId.value)
+    // 有最近匹配时带上其简历版本，让 by-job 新建/补绑简历版本（没有匹配则仅取用申请）
+    const ensured = await ensureApplicationForJob(
+      jobId.value, matchDetail.value?.resumeVersionId ?? null)
     linkNotice.value = {
       type: 'success',
       text: ensured.created

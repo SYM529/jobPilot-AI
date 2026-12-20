@@ -56,11 +56,12 @@ const errorKind = ref<'unavailable' | 'conflict' | 'notfound' | 'other' | ''>(''
  */
 const ensuringJobId = ref<number | null>(null)
 
-async function enterMaterialsWorkspace(jobId: number): Promise<void> {
+async function enterMaterialsWorkspace(jobId: number, resumeVersionId?: number | null): Promise<void> {
   if (ensuringJobId.value !== null) return
   ensuringJobId.value = jobId
   try {
-    const ensured = await ensureApplicationForJob(jobId)
+    // 带上本报告的简历版本：by-job 新建时直接绑定；已有未绑定申请补绑（已绑定不覆盖）
+    const ensured = await ensureApplicationForJob(jobId, resumeVersionId)
     await router.push(`/applications/${ensured.applicationId}`)
   } catch (error) {
     ElMessage.error(error instanceof ApiError ? error.toDisplayText() : '进入材料工作区失败')
@@ -541,7 +542,7 @@ onMounted(async () => {
             权重 {{ report.report.weightConfigVersion }}；证据来源 {{ report.report.evidenceSource }}。
             <el-button link type="primary" size="small"
               :loading="ensuringJobId === report.jobId"
-              @click="enterMaterialsWorkspace(report.jobId)">
+              @click="enterMaterialsWorkspace(report.jobId, report.resumeVersionId)">
               进入该职位的材料工作区
             </el-button>
             <span class="subtle small">
